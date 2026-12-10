@@ -1,0 +1,21 @@
+[submodule "vendor-skills/LottieFiles-motion-design-skill"]
+	path = vendor-skills/LottieFiles-motion-design-skill
+	url = https://github.com/LottieFiles/motion-design-skill
+[submodule "vendor-skills/motiondivision-ai-kit"]
+	path = vendor-skills/motiondivision-ai-kit
+	url = https://github.com/motiondivision/ai-kit
+[submodule "vendor-skills/remotion-dev-skills"]
+	path = vendor-skills/remotion-dev-skills
+	url = https://github.com/remotion-dev/skills
+[submodule "vendor-skills/lucasmarkes-hairline"]
+	path = vendor-skills/lucasmarkes-hairline
+	url = https://github.com/lucasmarkes/hairline
+[submodule "vendor-skills/wheresryan22-anatomy"]
+	path = vendor-skills/wheresryan22-anatomy
+	url = https://github.com/wheresryan22/anatomy
+[submodule "vendor-skills/annnguyentt-anatomy-reveal-skill"]
+	path = vendor-skills/annnguyentt-anatomy-reveal-skill
+	url = https://github.com/annnguyentt/anatomy-reveal-skill
+[submodule "vendor-skills/scenario-labs-skills"]
+	path = vendor-skills/scenario-labs-skills
+	url = https://github.com/scenario-labs/skills

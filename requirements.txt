@@ -1,0 +1,4 @@
+# Core Python tools (installed on every GitHub run)
+librosa>=0.10      # 18 — music beat / tempo analysis
+requests>=2.31     # used by the Openverse helper (17)
+manim>=0.18        # 15 — math / diagram animations

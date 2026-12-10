@@ -1,0 +1,86 @@
+name: Toolkit check (install all tools + test render)
+
+# Run it from the "Actions" tab → "Toolkit check" → "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      whisperx:
+        description: 'Also install and test WhisperX (adds ~10 min, large download)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest   # standard runner = free on public repos
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true   # pulls the 7 skill repos (01–07)
+
+      # ---------- 20 FFmpeg + system libraries for Manim ----------
+      - name: Install FFmpeg and Manim system libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libcairo2-dev libpango1.0-dev pkg-config
+          ffmpeg -version | head -1
+
+      # ---------- 08–14, 16 JavaScript tools ----------
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install Remotion, Three.js, GSAP, Lottie, Tweakpane and friends
+        run: npm ci
+
+      # ---------- 15, 17, 18 Python tools ----------
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install librosa, Manim, requests
+        run: pip install -r requirements.txt
+
+      # ---------- tests ----------
+      - name: 'Test 14 Remotion + 08 Three.js + 13 GSAP + 16 Lottie: render a 5-second video'
+        run: npx remotion render src/index.ts ToolkitCheck out/toolkit-check.mp4
+
+      - name: 'Test 20 FFmpeg: make a test tone'
+        run: ffmpeg -loglevel error -f lavfi -i "sine=frequency=220:duration=8" -af "tremolo=f=2" out/tone.mp3
+
+      - name: 'Test 18 librosa: detect beats'
+        run: python tools/beats.py out/tone.mp3 out/beats.json
+
+      - name: 'Test 17 Openverse: download one free track'
+        continue-on-error: true   # never fail the whole check if the public API is busy
+        run: python tools/openverse.py audio "ambient" out/openverse-sample.mp3
+
+      - name: 'Test 15 Manim: render a short animation'
+        run: |
+          manim -ql --format mp4 --media_dir out/manim -o manim-check tools/manim_check.py ToolkitCheck
+          find out/manim -name 'manim-check.mp4' -exec cp {} out/ \;
+
+      - name: 'Test 19 WhisperX (optional)'
+        if: ${{ inputs.whisperx }}
+        run: |
+          pip install -r requirements-whisperx.txt
+          python -c "import whisperx; print('whisperx ok')"
+
+      - name: 'Check 09–12 libraries and 01–07 skills are present'
+        run: |
+          node -e "const fs=require('fs'); for (const p of ['@react-three/rapier','@react-three/postprocessing','three.quarks','tweakpane','three','gsap','lottie-web','remotion']) { JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json')); console.log('ok', p) }"
+          ls vendor-skills
+          echo "Skills linked for Claude: $(ls .claude/skills | wc -l)"
+
+      - name: Upload test outputs (deleted automatically after 1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: toolkit-check
+          path: |
+            out/*.mp4
+            out/*.json
+            out/*.credit.txt
+          retention-days: 1

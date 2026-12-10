@@ -1,0 +1,6 @@
+node_modules/
+out/
+public/generated/
+_stories/
+__pycache__/
+.DS_Store

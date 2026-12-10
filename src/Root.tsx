@@ -1,21 +1,18 @@
 import React from 'react';
-import { Composition } from 'remotion';
-import { GeoVideo } from './Video';
-import videoData from '../video-data.json';
+import {Composition} from 'remotion';
+import {ToolkitCheck} from './ToolkitCheck';
 
-export const RemotionRoot: React.FC = () => {
-  const fps = 30;
-  const totalSeconds = videoData.scenes.reduce((acc, s) => acc + s.durationSec, 0);
-
-  return (
+// Add your own video templates here later. ToolkitCheck is a short test video
+// that proves Remotion + Three.js + GSAP + Lottie all render on GitHub Actions.
+export const Root: React.FC = () => (
+  <>
     <Composition
-      id="GeoVideo"
-      component={GeoVideo}
-      durationInFrames={Math.max(30, totalSeconds * fps)}
-      fps={fps}
+      id="ToolkitCheck"
+      component={ToolkitCheck}
+      durationInFrames={150}
+      fps={30}
       width={1920}
       height={1080}
     />
-  );
-};
-
+  </>
+);
