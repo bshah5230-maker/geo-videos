@@ -3,10 +3,264 @@
   "scenes": [
     {
       "layout": "intro",
-      "durationSec": 10,
+      "durationSec": 12,
       "title": "Japan vs. Germany: Surprising Geography Facts",
       "subtitle": "How two global giants compare in land, population, and terrain"
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Total Land Area: Closer Than You Think",
+      "left": {
+        "name": "Japan",
+        "value": "377,975 km²",
+        "note": "An island archipelago stretching 3,000 km along the Pacific Ring of Fire"
+      },
+      "right": {
+        "name": "Germany",
+        "value": "357,596 km²",
+        "note": "A central European nation bordering nine different countries"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Japan Is Actually Larger Than Germany",
+      "body": "Despite looking slender on world maps, Japan has roughly 20,000 more square kilometers of territory than Germany—about the size of Slovenia."
+    },
+    {
+      "layout": "chart",
+      "durationSec": 16,
+      "title": "Total Population Comparison (Millions)",
+      "bars": [
+        { "label": "Japan", "percent": 100, "displayValue": "124.5 Million" },
+        { "label": "Germany", "percent": 68, "displayValue": "84.4 Million" },
+        { "label": "Combined Total", "percent": 100, "displayValue": "208.9 Million" }
+      ]
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Population Density per Square Kilometer",
+      "left": {
+        "name": "Japan",
+        "value": "338 / km²",
+        "note": "Heavily concentrated along narrow coastal plains like Kanto and Kansai"
+      },
+      "right": {
+        "name": "Germany",
+        "value": "236 / km²",
+        "note": "Spread more evenly across dozens of mid-sized cities and towns"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "The Mountain Factor Changes Everything",
+      "body": "Roughly 73% of Japan is covered by steep, forested mountains. Over 120 million people live squeezed into the remaining 27% of flat habitable land."
+    },
+    {
+      "layout": "chart",
+      "durationSec": 16,
+      "title": "Share of Habitable Flat Land vs. Mountains",
+      "bars": [
+        { "label": "Germany Habitable Plains & Hills", "percent": 85, "displayValue": "85% Usable Terrain" },
+        { "label": "Japan Habitable Plains", "percent": 27, "displayValue": "27% Flat Land" },
+        { "label": "Japan Mountainous Terrain", "percent": 73, "displayValue": "73% Mountains" }
+      ]
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Coastline Length: Island Nation vs. Continental Hub",
+      "left": {
+        "name": "Japan",
+        "value": "29,751 km",
+        "note": "6th longest coastline on Earth across more than 14,000 islands"
+      },
+      "right": {
+        "name": "Germany",
+        "value": "2,389 km",
+        "note": "Limited to the North Sea and Baltic Sea in the far north"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Japan Has Over 14,125 Recognized Islands",
+      "body": "In 2023, digital mapping doubled Japan's official island count from 6,852 to 14,125, though 97% of the land belongs to just four main islands."
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "International Land Borders & Neighbors",
+      "left": {
+        "name": "Japan",
+        "value": "0 Land Borders",
+        "note": "Completely surrounded by the Sea of Japan, East China Sea, and Pacific Ocean"
+      },
+      "right": {
+        "name": "Germany",
+        "value": "9 Land Borders",
+        "note": "Shares borders with more neighbors than almost any other European country"
+      }
+    },
+    {
+      "layout": "chart",
+      "durationSec": 16,
+      "title": "Forest Coverage as a Percentage of Total Land",
+      "bars": [
+        { "label": "Japan Forest Cover", "percent": 67, "displayValue": "67% Forested" },
+        { "label": "Germany Forest Cover", "percent": 32, "displayValue": "32% Forested" },
+        { "label": "Global Average", "percent": 31, "displayValue": "31% Forested" }
+      ]
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Two-Thirds of Japan Is Covered in Trees",
+      "body": "Despite being one of the world's most industrialized economies, Japan ranks among the most heavily forested developed nations on Earth."
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Highest Mountain Peaks Compared",
+      "left": {
+        "name": "Mount Fuji (Japan)",
+        "value": "3,776 m",
+        "note": "An iconic active stratovolcano visible from Tokyo on clear winter days"
+      },
+      "right": {
+        "name": "Zugspitze (Germany)",
+        "value": "2,962 m",
+        "note": "Located in the Bavarian Alps right along the Austrian border"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Tectonic Plates vs. Geological Stability",
+      "body": "Japan sits at the junction of four tectonic plates with 111 active volcanoes, while Germany lies deep inside the stable Eurasian Plate."
+    },
+    {
+      "layout": "chart",
+      "durationSec": 16,
+      "title": "Latitude Comparison: Farther North Than You Expect",
+      "bars": [
+        { "label": "Berlin, Germany", "percent": 92, "displayValue": "52.5° North" },
+        { "label": "Sapporo, Japan", "percent": 76, "displayValue": "43.1° North" },
+        { "label": "Tokyo, Japan", "percent": 63, "displayValue": "35.7° North" }
+      ]
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Climate Zones: Subtropical to Subarctic vs. Temperate",
+      "left": {
+        "name": "Japan",
+        "value": "4 Climate Zones",
+        "note": "Ranges from snowy Hokkaido in the north to subtropical coral reefs in Okinawa"
+      },
+      "right": {
+        "name": "Germany",
+        "value": "Temperate Seasonal",
+        "note": "Mild summers and cool winters moderated by warm Atlantic Gulf Stream winds"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Why Berlin Is Farther North Than Calgary",
+      "body": "All of Germany sits farther north than the main US-Canada border, yet warm ocean currents keep German winters milder than northern Japan."
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Major River Systems & Trade Arteries",
+      "left": {
+        "name": "Shinano River (Japan)",
+        "value": "367 km",
+        "note": "Short, steep, fast-flowing rivers shaped by sharp mountain elevation drops"
+      },
+      "right": {
+        "name": "Rhine River (Germany)",
+        "value": "1,233 km",
+        "note": "One of Europe's busiest navigable cargo highways linking the Alps to the sea"
+      }
+    },
+    {
+      "layout": "chart",
+      "durationSec": 16,
+      "title": "Largest Metropolitan Areas by Population",
+      "bars": [
+        { "label": "Greater Tokyo (Japan)", "percent": 100, "displayValue": "37.1 Million" },
+        { "label": "Keihanshin / Osaka (Japan)", "percent": 52, "displayValue": "19.3 Million" },
+        { "label": "Rhine-Ruhr Region (Germany)", "percent": 30, "displayValue": "11.3 Million" }
+      ]
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Centralized Megacity vs. Polycentric Network",
+      "body": "Nearly 30% of Japan's entire population lives in Greater Tokyo, whereas Germany's population is distributed across Berlin, Hamburg, Munich, and the Ruhr."
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "Agricultural Farmland Availability",
+      "left": {
+        "name": "Japan",
+        "value": "11.5% Arable",
+        "note": "Terraced rice paddies maximize every narrow valley floor"
+      },
+      "right": {
+        "name": "Germany",
+        "value": "47.5% Arable",
+        "note": "Broad northern plains support large-scale wheat, barley, and dairy farming"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Exclusive Economic Zones (EEZ) at Sea",
+      "body": "Thanks to its far-flung Pacific islands, Japan controls the 8th largest ocean territory on Earth—over 4.47 million square kilometers of sea."
+    },
+    {
+      "layout": "chart",
+      "durationSec": 16,
+      "title": "Exclusive Economic Zone Sea Territory (Million km²)",
+      "bars": [
+        { "label": "Japan Ocean EEZ", "percent": 100, "displayValue": "4.47 Million km²" },
+        { "label": "Japan Land Area", "percent": 9, "displayValue": "0.38 Million km²" },
+        { "label": "Germany Ocean EEZ", "percent": 2, "displayValue": "0.06 Million km²" }
+      ]
+    },
+    {
+      "layout": "compare",
+      "durationSec": 15,
+      "title": "High-Speed Rail & Terrain Engineering",
+      "left": {
+        "name": "Shinkansen (Japan)",
+        "value": "3,100+ km",
+        "note": "Requires hundreds of mountain tunnels and earthquake early-warning sensors"
+      },
+      "right": {
+        "name": "ICE Network (Germany)",
+        "value": "3,300+ km",
+        "note": "Connects flat northern plains with rolling central hills and cross-border routes"
+      }
+    },
+    {
+      "layout": "fact",
+      "durationSec": 15,
+      "title": "Geography Shaped Two Different Economic Models",
+      "body": "Japan's island isolation fostered coastal megacities and maritime trade, while Germany's central location made it Europe's overland logistics crossroads."
+    },
+    {
+      "layout": "intro",
+      "durationSec": 12,
+      "title": "Same Size, Completely Different Worlds",
+      "subtitle": "Subscribe to World Scale & Geography for more global comparisons"
     }
   ]
 }
-
