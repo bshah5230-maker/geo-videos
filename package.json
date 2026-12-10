@@ -5,7 +5,6 @@
   "description": "Toolkit of 20 animation and audio tools that renders free on GitHub Actions.",
   "scripts": {
     "studio": "remotion studio src/index.ts",
-    "studio-check": "remotion studio src/index.ts",
     "check": "remotion render src/index.ts ToolkitCheck out/toolkit-check.mp4"
   },
   "license": "MIT",
