@@ -236,7 +236,8 @@ export const MapStory: React.FC<MapStoryProps> = (props) => {
             const ex = ax + (bx - ax) * t;
             const ey = ay + (by - ay) * t;
             const full = haversineKm(c.a!, c.b!) * (c.unit === 'mi' ? 0.621371 : 1);
-            const val = Math.round((full * t) / 10) * 10;
+            const step = c.round ?? 10;
+            const val = Math.round((full * t) / step) * step;
             return (
               <g key={c.id} opacity={op}>
                 <line x1={ax} y1={ay} x2={ex} y2={ey} stroke={s.text} strokeWidth={3} strokeDasharray="10 8" />
@@ -365,11 +366,15 @@ export const MapStory: React.FC<MapStoryProps> = (props) => {
               : pos === 'lower-left'
                 ? {bottom: 110, left: 90, maxWidth: 900}
                 : {bottom: 100, left: 200, right: 200, textAlign: 'center'};
+        const dim = c.dim ?? pos === 'center';
         return (
-          <div key={i} style={{position: 'absolute', ...box, opacity: op, transform: `translateY(${rise}px)`}}>
+          <React.Fragment key={i}>
+          {dim ? <AbsoluteFill style={{background: 'rgba(5,10,14,0.6)', opacity: op}} /> : null}
+          <div style={{position: 'absolute', ...box, opacity: op, transform: `translateY(${rise}px)`}}>
             <div style={{fontSize: size, fontWeight: 800, lineHeight: 1.15, textShadow: '0 3px 18px rgba(0,0,0,.75)'}}>{c.text}</div>
             {c.sub ? <div style={{fontSize: size * 0.55, marginTop: 12, opacity: 0.85, textShadow: '0 2px 12px rgba(0,0,0,.75)'}}>{c.sub}</div> : null}
           </div>
+          </React.Fragment>
         );
       })}
 

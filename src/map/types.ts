@@ -82,6 +82,7 @@ export interface MapCounter {
   label?: string;
   pos?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   decimals?: number;
+  round?: number; // distance: round the shown value to this step (default 10)
 }
 
 export interface Caption {
@@ -90,6 +91,7 @@ export interface Caption {
   show: Span;
   pos?: 'top' | 'bottom' | 'center' | 'lower-left';
   size?: 's' | 'm' | 'l' | 'xl';
+  dim?: boolean; // darken the map behind (default true for centre captions)
 }
 
 export interface SourceCard {
