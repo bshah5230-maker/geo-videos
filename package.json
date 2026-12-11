@@ -18,6 +18,9 @@
     "@remotion/renderer": "^4.0.549",
     "@remotion/three": "^4.0.549",
     "@remotion/transitions": "^4.0.549",
+    "@turf/bbox-clip": "^7.5.1",
+    "d3-geo": "^3.1.2",
+    "flubber": "^0.4.2",
     "gsap": "^3.15.1",
     "lottie-web": "^5.13.0",
     "postprocessing": "^6.39.6",
@@ -28,6 +31,8 @@
     "three.quarks": "^0.18.0"
   },
   "devDependencies": {
+    "@types/d3-geo": "^3.1.1",
+    "@types/geojson": "^7946.0.16",
     "@types/react": "^19.3.3",
     "@types/three": "^0.187.0",
     "tweakpane": "^4.0.5",

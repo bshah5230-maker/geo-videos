@@ -1,0 +1,71 @@
+name: Render story (MapStory)
+
+# Actions tab → "Render story" → Run workflow → enter the story file's path inside
+# the PRIVATE video-stories repo, e.g. stories/001-yellow-river/story.json
+# Needs a repo secret STORIES_TOKEN: a fine-grained token with read-only
+# "Contents" access to video-stories only.
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: 'Path of the story JSON inside video-stories'
+        required: true
+      composition:
+        description: 'Composition to render'
+        default: 'MapStory'
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the story from the private repo
+        uses: actions/checkout@v4
+        with:
+          repository: bshah5230-maker/video-stories
+          token: ${{ secrets.STORIES_TOKEN }}
+          path: _stories
+
+      - name: Check the story path
+        env:
+          STORY: ${{ inputs.story }}
+        run: |
+          case "$STORY" in *..*|/*) echo "bad path"; exit 1;; esac
+          echo "$STORY" | grep -Eq '^[A-Za-z0-9._/-]+\.json$' || { echo "bad path"; exit 1; }
+          test -f "_stories/$STORY"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+
+      - name: Copy the story's own assets (music etc.) into public/
+        env:
+          STORY: ${{ inputs.story }}
+        run: |
+          d="_stories/$(dirname "$STORY")/assets"
+          if [ -d "$d" ]; then mkdir -p public/story && cp -r "$d"/. public/story/; fi
+
+      - name: Build map data (Natural Earth, clipped to the story's area)
+        env:
+          STORY: ${{ inputs.story }}
+        run: node tools/mapdata.mjs "_stories/$STORY"
+
+      - name: Render
+        env:
+          STORY: ${{ inputs.story }}
+          COMP: ${{ inputs.composition }}
+        run: npx remotion render src/index.ts "$COMP" out/video.mp4 --props="_stories/$STORY"
+
+      - name: Upload video (deleted automatically after 1 day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: video
+          path: out/video.mp4
+          retention-days: 1
