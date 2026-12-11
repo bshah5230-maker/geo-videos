@@ -14,6 +14,7 @@
 // }
 // Every scene is rendered at 1920x1080, 30 fps, then joined with crossfades.
 // Set REMOTION_BROWSER to use a local Chrome (optional).
+// Set ONLY=5,7 to re-render just those scenes (0-based) and reuse the rest from out/scenes.
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -27,7 +28,8 @@ const outFile = process.argv[3] ?? 'out/video.mp4';
 const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const base = path.dirname(manifestPath);
 const work = 'out/scenes';
-fs.rmSync(work, {recursive: true, force: true});
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(',').map(Number)) : null;
+if (!only) fs.rmSync(work, {recursive: true, force: true});
 fs.mkdirSync(work, {recursive: true});
 
 const run = (cmd, args) => {
@@ -41,6 +43,12 @@ const parts = [];
 m.scenes.forEach((s, i) => {
   const src = path.join(base, s.file);
   const raw = path.join(work, `raw-${String(i).padStart(2, '0')}.mp4`);
+  const kept = path.join(work, `scene-${String(i).padStart(2, '0')}.mp4`);
+  if (only && !only.has(i) && fs.existsSync(kept)) {
+    console.log(`reusing scene ${i}`);
+    parts.push(kept);
+    return;
+  }
   if (s.type === 'map') {
     run('node', ['tools/mapdata.mjs', src]);
     const args = ['remotion', 'render', 'src/index.ts', 'MapStory', raw, `--props=${src}`, '--log=error'];

@@ -326,7 +326,9 @@ export const MapStory: React.FC<MapStoryProps> = (props) => {
         .map((c) => {
           const op = fadeIn(frame, c.show, 12);
           if (op <= 0) return null;
-          const t = progress(frame, c.count);
+          const t = c.linear
+            ? Math.min(1, Math.max(0, (frame - c.count[0]) / (c.count[1] - c.count[0])))
+            : progress(frame, c.count);
           const v = (c.from ?? 0) + ((c.to ?? 0) - (c.from ?? 0)) * t;
           const pos = c.pos ?? 'top-right';
           return (
