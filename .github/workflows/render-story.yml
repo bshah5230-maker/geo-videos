@@ -1,7 +1,9 @@
-name: Render story (MapStory)
+name: Render story (MapStory or full video)
 
-# Actions tab → "Render story" → Run workflow → enter the story file's path inside
-# the PRIVATE video-stories repo, e.g. stories/001-yellow-river/story.json
+# Actions tab → "Render story" → Run workflow → enter a path inside the PRIVATE
+# video-stories repo:
+#   - a single map story, e.g. stories/001-yellow-river/scenes/s01-open.json
+#   - a full video manifest, e.g. stories/001-yellow-river/video.json (has "scenes")
 # Needs a repo secret STORIES_TOKEN: a fine-grained token with read-only
 # "Contents" access to video-stories only.
 on:
@@ -45,7 +47,29 @@ jobs:
           cache: npm
       - run: npm ci
 
+      - name: Single story or full video?
+        id: kind
+        env:
+          STORY: ${{ inputs.story }}
+        run: |
+          if jq -e '.scenes' "_stories/$STORY" >/dev/null; then echo "kind=video" >> "$GITHUB_OUTPUT"; else echo "kind=story" >> "$GITHUB_OUTPUT"; fi
+          if jq -e '[.scenes[]? | select(.type=="manim")] | length > 0' "_stories/$STORY" >/dev/null; then echo "manim=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Install FFmpeg and Manim (only when the video has Manim scenes)
+        if: steps.kind.outputs.manim == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libcairo2-dev libpango1.0-dev pkg-config
+          pip install manim
+
+      - name: Build the full video (all scenes, crossfades, music)
+        if: steps.kind.outputs.kind == 'video'
+        env:
+          STORY: ${{ inputs.story }}
+        run: node tools/build_video.mjs "_stories/$STORY" out/video.mp4
+
       - name: Copy the story's own assets (music etc.) into public/
+        if: steps.kind.outputs.kind == 'story'
         env:
           STORY: ${{ inputs.story }}
         run: |
@@ -53,11 +77,13 @@ jobs:
           if [ -d "$d" ]; then mkdir -p public/story && cp -r "$d"/. public/story/; fi
 
       - name: Build map data (Natural Earth, clipped to the story's area)
+        if: steps.kind.outputs.kind == 'story'
         env:
           STORY: ${{ inputs.story }}
         run: node tools/mapdata.mjs "_stories/$STORY"
 
       - name: Render
+        if: steps.kind.outputs.kind == 'story'
         env:
           STORY: ${{ inputs.story }}
           COMP: ${{ inputs.composition }}

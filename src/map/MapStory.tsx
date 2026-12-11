@@ -344,7 +344,7 @@ export const MapStory: React.FC<MapStoryProps> = (props) => {
               {c.label ? <div style={{fontSize: 30, opacity: 0.8, letterSpacing: 1}}>{c.label}</div> : null}
               <div style={{fontSize: 88, fontWeight: 800, color: s.accent, lineHeight: 1}}>
                 {c.prefix ?? ''}
-                {v.toLocaleString('en-US', {maximumFractionDigits: c.decimals ?? 0, minimumFractionDigits: c.decimals ?? 0})}
+                {v.toLocaleString('en-US', {useGrouping: c.grouping ?? true, maximumFractionDigits: c.decimals ?? 0, minimumFractionDigits: c.decimals ?? 0})}
                 {c.suffix ?? ''}
               </div>
             </div>
@@ -371,8 +371,8 @@ export const MapStory: React.FC<MapStoryProps> = (props) => {
           <React.Fragment key={i}>
           {dim ? <AbsoluteFill style={{background: 'rgba(5,10,14,0.6)', opacity: op}} /> : null}
           <div style={{position: 'absolute', ...box, opacity: op, transform: `translateY(${rise}px)`}}>
-            <div style={{fontSize: size, fontWeight: 800, lineHeight: 1.15, textShadow: '0 3px 18px rgba(0,0,0,.75)'}}>{c.text}</div>
-            {c.sub ? <div style={{fontSize: size * 0.55, marginTop: 12, opacity: 0.85, textShadow: '0 2px 12px rgba(0,0,0,.75)'}}>{c.sub}</div> : null}
+            <div style={{fontSize: size, fontWeight: 800, lineHeight: 1.15, whiteSpace: 'pre-line', textShadow: '0 3px 18px rgba(0,0,0,.75)'}}>{c.text}</div>
+            {c.sub ? <div style={{fontSize: size * 0.55, marginTop: 12, opacity: 0.85, whiteSpace: 'pre-line', textShadow: '0 2px 12px rgba(0,0,0,.75)'}}>{c.sub}</div> : null}
           </div>
           </React.Fragment>
         );

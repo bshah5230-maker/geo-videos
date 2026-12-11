@@ -82,6 +82,7 @@ export interface MapCounter {
   label?: string;
   pos?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
   decimals?: number;
+  grouping?: boolean; // number: thousands separator (default true; false for years)
   round?: number; // distance: round the shown value to this step (default 10)
 }
 

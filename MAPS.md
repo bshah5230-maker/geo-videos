@@ -5,7 +5,7 @@ One renderer for every map video. Each video is a **story JSON** (kept in the pr
 
 ```bash
 node tools/mapdata.mjs examples/map-demo.json        # builds public/generated/map-demo.json
-npx remotion studio                                   # preview MapStory with the demo
+npx remotion studio                                   # preview the demo (composition MapDemo)
 npx remotion render src/index.ts MapStory out/demo.mp4 --props=examples/map-demo.json
 ```
 
@@ -32,3 +32,14 @@ Notes
 - Frames are absolute at the story's fps (default 30): 30 frames = 1 second.
 - Base map: Natural Earth (public domain). Credit is shown on screen automatically.
 - Historical lines (old rivers, routes) are drawn from waypoints in the story; label them "approximate".
+
+## Full videos (several scenes)
+
+A `video.json` manifest lists scenes in order (`map` = a MapStory JSON, `manim` = a Manim
+Python file + scene name), a crossfade and optional music. Build it with:
+
+```bash
+node tools/build_video.mjs path/to/video.json out/video.mp4
+```
+
+The **Render story** workflow does the same when you give it a manifest path.
