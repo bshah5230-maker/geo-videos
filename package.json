@@ -6,11 +6,14 @@
   "scripts": {
     "studio": "remotion studio src/index.ts",
     "check": "remotion render src/index.ts ToolkitCheck out/toolkit-check.mp4",
-    "tournament": "node tools/tournaments/build.mjs"
+    "tournament": "node tools/tournaments/build.mjs",
+    "show": "node tools/show/build.mjs"
   },
   "license": "MIT",
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/inter": "^5.3.1",
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
     "@react-three/rapier": "^2.2.0",

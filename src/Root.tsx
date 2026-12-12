@@ -7,6 +7,8 @@ import mapDemo from '../examples/map-demo.json';
 import {calculateTournamentMetadata, Tournament} from './tournaments/Tournament';
 import {TournamentLivePreview} from './tournaments/LivePreview';
 import type {TournamentProps} from './tournaments/types';
+import {ShowLab} from './show/Lab';
+import {Show, calculateShowMetadata} from './show/Show';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -52,6 +54,18 @@ export const Root: React.FC = () => (
     />
     {/* Studio-only live physics preview (@react-three/rapier); never rendered. */}
     <Composition id="TournamentLivePreview" component={TournamentLivePreview} durationInFrames={600} fps={30} width={1920} height={1080} />
+    {/* Dev: every CC0 body with a retargeted clip */}
+    <Composition
+      id="Show"
+      component={Show}
+      calculateMetadata={calculateShowMetadata}
+      durationInFrames={600}
+      fps={30}
+      width={1920}
+      height={1080}
+      defaultProps={{data: 'ep01-sample', fps: 30, durationSec: 20, fx: true}}
+    />
+    <Composition id="ShowLab" component={ShowLab} durationInFrames={90} fps={30} width={1920} height={1080} defaultProps={{clip: 'Sprint_Loop' as const}} />
     {/* MapDemo: the demo story, for previewing the tool in Remotion Studio. */}
     <Composition
       id="MapDemo"
