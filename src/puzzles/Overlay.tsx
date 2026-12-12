@@ -24,7 +24,10 @@ const useAnim = () => {
   };
 };
 
-export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt: number; beats: number[]; accent?: string}> = ({tl, sims, vt, beats, accent}) => {
+export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt: number; beats: number[]; accent?: string; portrait?: boolean}> = ({tl, sims, vt, beats, accent, portrait = false}) => {
+  // Shorts (9:16): keep clear of YouTube's top bar, right-side buttons and bottom caption area
+  const PT = portrait ? 190 : 0; // extra top offset
+  const maxW = portrait ? 960 : 1650;
   const {fps} = useVideoConfig();
   const A = useAnim();
   const f = (t: number) => Math.round(t * fps);
@@ -40,17 +43,17 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
     <AbsoluteFill style={{fontFamily: UI, color: INK}}>
       {/* puzzle chip (pulses on the music's beats, from librosa) */}
       {chip && (
-        <div style={{position: 'absolute', top: 40, right: 48, background: INK, color: '#fff', fontFamily: DISPLAY, fontSize: 44, padding: '6px 22px', borderRadius: 16, transform: `scale(${1 + 0.06 * beatPulse})`, boxShadow: card, border: accent ? `6px solid ${accent}` : undefined}}>
+        <div style={{position: 'absolute', top: 40 + PT, right: portrait ? 150 : 48, background: INK, color: '#fff', fontFamily: DISPLAY, fontSize: 44, padding: '6px 22px', borderRadius: 16, transform: `scale(${1 + 0.06 * beatPulse})`, boxShadow: card, border: accent ? `6px solid ${accent}` : undefined}}>
           {chip.text}
         </div>
       )}
 
       {/* WHY panel backdrop + diagram */}
       {whyOn && dia && (
-        <div style={{position: 'absolute', right: 40, top: 100, width: 900, height: 880, background: '#ffffff', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
+        <div style={{position: 'absolute', right: 40, top: portrait ? 800 : 100, width: portrait ? 1000 : 900, height: portrait ? 840 : 880, background: '#ffffff', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
           {accent && <div style={{position: 'absolute', left: 0, right: 0, top: 0, height: 14, background: accent, borderRadius: '36px 36px 0 0'}} />}
           {/* diagram fills everything under the text: 840 × 570 area, scaled up from the 780 × 430 drawing */}
-          <div style={{position: 'absolute', left: 30, top: 290, width: 840, height: 570, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
+          <div style={{position: 'absolute', left: 30, top: portrait ? 250 : 290, width: portrait ? 940 : 840, height: portrait ? 570 : 570, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
             <div style={{transform: `scale(${DIA_SCALE})`, transformOrigin: 'center center'}}>
               <Diagram type={dia.type} t={vt - dia.from} sim={sims[dia.puzzle]} colors={tl.puzzles.find((p) => p.id === dia.puzzle)!.colors} palette={DOMINO_COLORS} />
             </div>
@@ -63,31 +66,31 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
         switch (t.kind) {
           case 'hook':
             return (
-              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: 90, opacity: o}}>
-                <div style={{background: 'rgba(14,20,36,0.9)', borderRadius: 30, padding: '20px 56px', boxShadow: '0 14px 50px rgba(0,0,0,.35)', transform: `scale(${0.85 + 0.15 * s})`, maxWidth: 1650}}>
-                  <div style={{fontFamily: DISPLAY, fontSize: 118, color: '#fff', textAlign: 'center', lineHeight: 1.04}}>{t.text}</div>
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: 90 + PT, opacity: o}}>
+                <div style={{background: 'rgba(14,20,36,0.9)', borderRadius: 30, padding: '20px 56px', boxShadow: '0 14px 50px rgba(0,0,0,.35)', transform: `scale(${0.85 + 0.15 * s})`, maxWidth: maxW}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: portrait ? 100 : 118, color: '#fff', textAlign: 'center', lineHeight: 1.04}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
             );
           case 'tag':
             return (
-              <div key={i} style={{position: 'absolute', top: 44, left: 48, opacity: o, transform: `translateX(${(1 - s) * -200}px)`}}>
+              <div key={i} style={{position: 'absolute', top: 44 + PT, left: 48, opacity: o, transform: `translateX(${(1 - s) * -200}px)`}}>
                 <div style={{background: t.text.includes('BOSS') ? '#ff3c78' : '#2f80ed', color: '#fff', fontFamily: DISPLAY, fontSize: 52, padding: '6px 26px', borderRadius: 16, boxShadow: card, letterSpacing: 2}}>{t.text}</div>
               </div>
             );
           case 'question':
           case 'pause':
             return (
-              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: t.kind === 'pause' ? 120 : 150, opacity: o}}>
-                <div style={{background: t.kind === 'pause' ? YEL : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: 1600}}>
-                  <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'pause' ? 112 : 96, textAlign: 'center', lineHeight: 1.05, color: INK}}>{t.text}</div>
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t.kind === 'pause' ? 120 : 150) + PT, opacity: o}}>
+                <div style={{background: t.kind === 'pause' ? YEL : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1600}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'pause' ? (portrait ? 96 : 112) : portrait ? 82 : 96, textAlign: 'center', lineHeight: 1.05, color: INK}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
             );
           case 'slowmo':
           case 'replay':
             return (
-              <div key={i} style={{position: 'absolute', top: 44, left: 48, opacity: o, display: 'flex', alignItems: 'center', gap: 14, background: '#ff3c78', color: '#fff', padding: '8px 24px', borderRadius: 16, boxShadow: card}}>
+              <div key={i} style={{position: 'absolute', top: 44 + PT, left: 48, opacity: o, display: 'flex', alignItems: 'center', gap: 14, background: '#ff3c78', color: '#fff', padding: '8px 24px', borderRadius: 16, boxShadow: card}}>
                 <div style={{width: 0, height: 0, borderTop: '16px solid transparent', borderBottom: '16px solid transparent', borderLeft: t.kind === 'replay' ? 'none' : '24px solid #fff', borderRight: t.kind === 'replay' ? '24px solid #fff' : 'none'}} />
                 <span style={{fontFamily: DISPLAY, fontSize: 50, letterSpacing: 2}}>{t.text}</span>
               </div>
@@ -95,11 +98,13 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'winner':
           case 'winner2':
             return (
-              <div key={i} style={{position: 'absolute', left: 0, right: 0, top: t.kind === 'winner' ? 150 : 330, display: 'flex', justifyContent: 'center', opacity: o}}>
+              <div key={i} style={{position: 'absolute', left: 0, right: 0, top: (t.kind === 'winner' ? 150 : 330) + PT, display: 'flex', justifyContent: 'center', opacity: o}}>
                 <div
                   style={{
                     fontFamily: DISPLAY,
-                    fontSize: t.kind === 'winner' ? 140 : 64,
+                    fontSize: t.kind === 'winner' ? (portrait ? 104 : 140) : portrait ? 58 : 64,
+                    maxWidth: maxW,
+                    textAlign: 'center',
                     color: t.kind === 'winner' ? '#fff' : INK,
                     background: t.kind === 'winner' ? '#14213d' : '#fff',
                     padding: t.kind === 'winner' ? '6px 50px' : '8px 34px',
@@ -144,14 +149,14 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'tease':
             return (
               <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
-                <div style={{background: t.kind === 'comment' ? '#fff' : 'rgba(14,20,36,0.92)', color: t.kind === 'comment' ? INK : t.kind === 'tease' ? YEL : '#fff', borderRadius: 34, padding: '24px 64px', transform: `scale(${0.8 + 0.2 * s})`, boxShadow: card, maxWidth: 1700}}>
+                <div style={{background: t.kind === 'comment' ? '#fff' : 'rgba(14,20,36,0.92)', color: t.kind === 'comment' ? INK : t.kind === 'tease' ? YEL : '#fff', borderRadius: 34, padding: '24px 64px', transform: `scale(${0.8 + 0.2 * s})`, boxShadow: card, maxWidth: portrait ? 980 : 1700}}>
                   <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'scorecard' ? 140 : 112, textAlign: 'center', lineHeight: 1.05}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
             );
           case 'why-real':
             return (
-              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: Math.min(1, s * 1.6) * (t.to >= (dia?.to ?? 0) - 0.01 ? o / Math.max(Math.min(1, s * 1.6), 1e-3) : 1), transform: `translateY(${(1 - s) * 30}px)`, display: 'flex', alignItems: 'center', gap: 22}}>
+              <div key={i} style={{position: 'absolute', right: 70, top: portrait ? 920 : 230, width: portrait ? 940 : 840, opacity: Math.min(1, s * 1.6) * (t.to >= (dia?.to ?? 0) - 0.01 ? o / Math.max(Math.min(1, s * 1.6), 1e-3) : 1), transform: `translateY(${(1 - s) * 30}px)`, display: 'flex', alignItems: 'center', gap: 22}}>
                 <svg width={86} height={86} viewBox="0 0 86 86" style={{flex: 'none'}}>
                   <circle cx={43} cy={43} r={38} fill="#22b462" />
                   <ellipse cx={43} cy={43} rx={16} ry={38} fill="none" stroke="#fff" strokeWidth={5} />
@@ -164,26 +169,26 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
             );
           case 'whyHead':
             return (
-              <div key={i} style={{position: 'absolute', right: 70, top: 120, width: 840, opacity: o}}>
+              <div key={i} style={{position: 'absolute', right: 70, top: portrait ? 820 : 120, width: portrait ? 940 : 840, opacity: o}}>
                 <div style={{fontFamily: DISPLAY, fontSize: 84, color: '#ff3c78'}}>{t.text}</div>
               </div>
             );
           case 'why':
             return (
-              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: tl.texts.some((x) => (x.kind === 'why' || x.kind === 'why-real') && Math.abs(x.to - t.from) < 0.01) ? (t.to >= (dia?.to ?? 0) - 0.01 ? Math.min(1, o / Math.max(Math.min(1, s * 1.6), 1e-3)) : 1) : t.to >= (dia?.to ?? 0) - 0.01 ? o : Math.min(1, s * 1.6), transform: `translateY(${(1 - s) * 30}px)`}}>
+              <div key={i} style={{position: 'absolute', right: 70, top: portrait ? 920 : 230, width: portrait ? 940 : 840, opacity: tl.texts.some((x) => (x.kind === 'why' || x.kind === 'why-real') && Math.abs(x.to - t.from) < 0.01) ? (t.to >= (dia?.to ?? 0) - 0.01 ? Math.min(1, o / Math.max(Math.min(1, s * 1.6), 1e-3)) : 1) : t.to >= (dia?.to ?? 0) - 0.01 ? o : Math.min(1, s * 1.6), transform: `translateY(${(1 - s) * 30}px)`}}>
                 <div style={{fontFamily: DISPLAY, fontSize: 72, lineHeight: 1.05, color: INK}}>{t.text}</div>
               </div>
             );
           case 'score':
             return (
-              <div key={i} style={{position: 'absolute', left: 0, right: 0, bottom: 110, display: 'flex', justifyContent: 'center', opacity: o}}>
+              <div key={i} style={{position: 'absolute', left: 0, right: 0, bottom: portrait ? 420 : 110, display: 'flex', justifyContent: 'center', opacity: o}}>
                 <div style={{display: 'flex', alignItems: 'center', gap: 14, background: INK, color: YEL, borderRadius: 36, padding: '10px 56px 10px 16px', boxShadow: card, transform: `scale(${0.7 + 0.3 * s})`}}>
                   <div style={{width: 170, height: 170}}>
                     <Sequence from={f(t.from)} layout="none">
                       <Lottie animationData={coin as unknown as LottieAnimationData} loop={false} />
                     </Sequence>
                   </div>
-                  <span style={{fontFamily: DISPLAY, fontSize: 120}}>{t.text}</span>
+                  <span style={{fontFamily: DISPLAY, fontSize: portrait ? 92 : 120}}>{t.text}</span>
                 </div>
               </div>
             );
@@ -191,8 +196,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'next':
             return (
               <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
-                <div style={{background: t.kind === 'next' ? INK : '#fff', color: t.kind === 'next' ? YEL : INK, borderRadius: 34, padding: '24px 60px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: 1700}}>
-                  <div style={{fontFamily: DISPLAY, fontSize: 120, textAlign: 'center', lineHeight: 1.05}}>{t.text}</div>
+                <div style={{background: t.kind === 'next' ? INK : '#fff', color: t.kind === 'next' ? YEL : INK, borderRadius: 34, padding: '24px 60px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1700}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: portrait ? 96 : 120, textAlign: 'center', lineHeight: 1.05}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
             );
@@ -207,7 +212,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           const compact = vt >= choice.compactAt;
           const outO = interpolate(vt, [choice.to - 0.2, choice.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
           return (
-            <div style={{position: 'absolute', left: 0, right: 0, bottom: compact ? 50 : 70, display: 'flex', justifyContent: 'center', gap: compact ? 22 : 40, opacity: outO}}>
+            <div style={{position: 'absolute', left: 0, right: 0, bottom: (compact ? 50 : 70) + (portrait ? 330 : 0), display: 'flex', flexDirection: portrait && !compact ? 'column' : 'row', alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : portrait ? 18 : 40, opacity: outO}}>
               {choice.items.map((it, k) => {
                 const at = choice.from + 0.35 + k * 0.55;
                 if (vt < at) return null;
@@ -217,9 +222,9 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                     {it.key}
                   </div>
                 ) : (
-                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
-                    <div style={{width: 110, height: 110, borderRadius: 55, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
-                    <div style={{fontFamily: DISPLAY, fontSize: 78, color: INK}}>{it.label}</div>
+                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '10px 36px 10px 12px' : '16px 40px 16px 16px', minWidth: portrait ? 560 : undefined, boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
+                    <div style={{width: portrait ? 90 : 110, height: portrait ? 90 : 110, borderRadius: 55, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 64 : 78, color: INK}}>{it.label}</div>
                   </div>
                 );
               })}

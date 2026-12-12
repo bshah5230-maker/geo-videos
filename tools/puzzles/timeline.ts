@@ -14,7 +14,7 @@ const [epPath, simDir, outPath] = process.argv.slice(2);
 if (!epPath || !simDir || !outPath) throw new Error('usage: timeline.ts <episode.json> <simDir> <out.json>');
 const ep = JSON.parse(fs.readFileSync(epPath, 'utf8'));
 const sims: Record<string, SimData> = {};
-for (const pz of ep.puzzles) sims[pz.id] = JSON.parse(fs.readFileSync(path.join(simDir, `${pz.id}.json`), 'utf8'));
+for (const pz of [...ep.puzzles, ...(ep.teaser ? [ep.teaser] : [])]) sims[pz.id] = JSON.parse(fs.readFileSync(path.join(simDir, `${pz.id}.json`), 'utf8'));
 
 const T = {question: 3.4, question2: 2.8, setup: 0, choices: 4.6, pause: 4.0, winner: 3.0, whyLine: 3.1, whyIntro: 0.3, score: 3.0, endLine: 2.3, ...(ep.timing ?? {})};
 const COLORS: string[] = ep.choiceColors ?? ['#ff5a5f', '#2f80ed', '#ffb703'];
@@ -55,7 +55,7 @@ const lastFinish = (pz: string) => Math.max(...sims[pz].events.filter((e) => e.t
 const endState = (pz: string) => (sims[pz].frames - 1) / sims[pz].hz;
 
 // ---------------------------------------------------------------- hook (teaser of the boss)
-{
+if (ep.hook) {
   const h = ep.hook;
   const dur = (h.to - h.from) / h.speed;
   const s = seg('hook', dur, h.puzzle, 0);
@@ -169,7 +169,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   // choices stay on screen from the choice segment until the winner card goes
   // full cards while choosing; letter badges only from the pause until the winner card
   tl.choices.push({from: cs.from, to: ws.from, compactAt: ps.from, puzzle: pz.id, items: pz.choices.map((c: {key: string; label: string}) => ({...c, color: colors[c.key]})), answer: pz.answer, revealAt: ws.from} as ChoiceCue);
-  tl.chips.push({from: r3(cs.from), to: r3(t), text: `${n}/${ep.puzzles.length}`});
+  if (ep.format !== 'short') tl.chips.push({from: r3(cs.from), to: r3(t), text: `${n}/${ep.puzzles.length}`});
   void chipStart;
   if (ep.halfway && n === ep.halfway.after) {
     const boss = ep.puzzles[ep.puzzles.length - 1].id;
@@ -198,8 +198,11 @@ if (ep.end.score) {
   });
 } else {
   const lines: string[] = ep.end.lines;
-  const es = seg('end', lines.length * T.endLine + 0.8, ep.puzzles[ep.puzzles.length - 1].id, 0);
-  simStatic(es, ep.puzzles[ep.puzzles.length - 1].id, endState(ep.puzzles[ep.puzzles.length - 1].id));
+  // Shorts end on a cliffhanger: the NEXT puzzle's set-up (teaser), never its answer
+  const endPz = ep.teaser ? ep.teaser.id : ep.puzzles[ep.puzzles.length - 1].id;
+  const es = seg('end', lines.length * T.endLine + 0.8, endPz, 0);
+  simStatic(es, endPz, ep.teaser ? 0 : endState(endPz));
+  if (ep.teaser) tl.teaser = ep.teaser.id;
   lines.forEach((l, k) => {
     const a = es.from + 0.2 + k * T.endLine;
     text(a, k === lines.length - 1 ? es.to - 0.1 : a + T.endLine - 0.05, k === lines.length - 1 ? 'next' : 'end', l);

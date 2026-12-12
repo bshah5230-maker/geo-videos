@@ -17,7 +17,7 @@ export const useEpisode = (id: string) => {
     (async () => {
       const tl: Timeline = await (await fetch(staticFile(`puzzles/${id}/timeline.json`))).json();
       const sims: Record<string, SimData> = {};
-      for (const p of tl.puzzles) sims[p.id] = await (await fetch(staticFile(`puzzles/${id}/${p.id}.json`))).json();
+      for (const p of [...tl.puzzles.map((x) => x.id), ...(tl.teaser ? [tl.teaser] : [])]) sims[p] = await (await fetch(staticFile(`puzzles/${id}/${p}.json`))).json();
       let beats: number[] = [];
       try {
         beats = (await (await fetch(staticFile(`puzzles/${id}/beats.json`))).json()).beats ?? [];

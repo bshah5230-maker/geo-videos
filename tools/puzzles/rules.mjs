@@ -13,6 +13,10 @@ const opt = (n, d) => (args.indexOf(`--${n}`) >= 0 ? args[args.indexOf(`--${n}`)
 const phase = opt('phase', 'plan');
 const work = opt('work', null);
 const ep = JSON.parse(fs.readFileSync(epPath, 'utf8'));
+if (ep.format === 'short') {
+  const {runShortRules} = await import('./rules-short.mjs');
+  runShortRules(ep, path.resolve(epPath), phase, work);
+}
 const epDir = path.dirname(epPath);
 const mem = path.resolve(epDir, '..', '..', 'memory');
 const results = []; // {group, item, ok, detail, manual}

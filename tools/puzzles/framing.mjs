@@ -5,7 +5,7 @@
 //
 //   autoFrame(sim, {fill, outroFill, t0, t1})  -> rewrites sim.cams.{wide,push,reveal,outro}
 //   objectSizes(sim, cam, t0, t1)              -> {min, median} object diameter / frame height
-const ASPECT = 16 / 9;
+let ASPECT = 16 / 9; // set per call: 16/9 long-form, 9/16 Shorts
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -147,18 +147,27 @@ let forced = null; // episode may set one viewing direction for all fitted shots
 const dirOfF = (cam) => forced ?? dirOf(cam);
 
 // screen bands: question shots keep clear of the 1–2 line question box and the answer chips
-const Q_BAND = [-0.8, 0.42]; // the one-line question box reaches down to ~0.47
-const R_BAND = [-0.8, 0.8];
+// landscape (16:9) and portrait (9:16 Shorts) layouts: where text and cards sit on screen
+const LAYOUT = {
+  land: {q: [-0.8, 0.42], r: [-0.8, 0.8], outro: [-0.75, 0.75], outroX: 0.46, hook: [-0.85, 0.45]},
+  // Shorts: question at the top, stacked answer pills above YouTube's caption area, WHY card in
+  // the lower half (the scene sits in the upper half while it shows)
+  port: {q: [-0.22, 0.42], r: [-0.5, 0.66], outro: [0.24, 0.76], outroX: 0.9, hook: [-0.4, 0.5]},
+};
 
 export const autoFrame = (sim, opt = {}) => {
   if (!sim.generic || !sim.cams) return sim;
+  ASPECT = opt.portrait ? 9 / 16 : 16 / 9;
+  const Lb = opt.portrait ? LAYOUT.port : LAYOUT.land;
+  const Q_BAND = Lb.q;
+  const R_BAND = Lb.r;
   forced = opt.dir ? norm(opt.dir) : null;
   const c = sim.cams;
   const extra = (opt.include ?? []).map((q) => [q[0], q[1], q[2] ?? 0]);
   if (opt.hookT) {
     // the hook only shows the set-up starting to move: frame exactly that
     const hp = [...actionPoints(sim, opt.hookT[0], opt.hookT[1]), ...extra];
-    c.hook = fit(hp, dirOfF(c.hook ?? c.reveal ?? c.wide), c.hook?.fov ?? 44, 0.8, [-0.85, 0.45]);
+    c.hook = fit(hp, dirOfF(c.hook ?? c.reveal ?? c.wide), c.hook?.fov ?? 44, 0.8, Lb.hook);
   }
   if (opt.off) return sim;
   const pts = [...actionPoints(sim, opt.t0 ?? 0, opt.t1 ?? Infinity), ...extra];
@@ -183,9 +192,14 @@ export const autoFrame = (sim, opt = {}) => {
     const d = Math.hypot(...sub(c.reveal.pos, c.reveal.target));
     c.reveal.follow = {body: i, d: Math.round(d * 1000) / 1000, dir: revDir.map((v) => Math.round(v * 1e4) / 1e4), minY: c.reveal.target[1]};
   }
+  if (opt.replayT) {
+    // Shorts: fit the replay close-up to what happens in the replay window (narrow frame)
+    const rp = [...actionPoints(sim, opt.replayT[0], opt.replayT[1]), ...extra];
+    c.replay = fit(rp, dirOfF(c.replay ?? c.reveal), c.replay?.fov ?? 46, 0.9, R_BAND);
+  }
   // WHY: the diagram card covers the right ~half; the camera later slides by 0.24 of the frame
   // width (camera.ts), so fit the action into the left half of the frame
-  c.outro = fit(opt.follow ? setPts : pts, dirOfF(c.outro ?? c.wide), c.outro?.fov ?? c.wide.fov, 0.46, [-0.75, 0.75]);
+  c.outro = fit(opt.follow ? setPts : pts, dirOfF(c.outro ?? c.wide), c.outro?.fov ?? c.wide.fov, Lb.outroX, Lb.outro);
   return sim;
 };
 

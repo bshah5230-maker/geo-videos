@@ -59,7 +59,7 @@ function prepare(chunks) {
   run('python3', ['tools/tournaments/music.py', music, '--seconds', String(tl.duration + 1), '--bpm', String(ep.music?.bpm ?? 112), '--seed', String(ep.music?.seed ?? 31), '--sections', sections]);
   run('python3', ['tools/tournaments/beats.py', music, path.join(work, 'beats.json')]);
   // 4. Stage for Remotion
-  for (const f of ['timeline.json', 'beats.json', ...tl.puzzles.map((p) => `${p.id}.json`)]) fs.copyFileSync(path.join(work, f), path.join(pub, f));
+  for (const f of ['timeline.json', 'beats.json', ...tl.puzzles.map((p) => `${p.id}.json`), ...(tl.teaser ? [`${tl.teaser}.json`] : [])]) fs.copyFileSync(path.join(work, f), path.join(pub, f));
   // 5. Frame ranges for parallel rendering
   const total = Math.round(tl.duration * fps);
   const per = Math.ceil(total / chunks);
@@ -75,7 +75,7 @@ function renderChunk(n) {
   if (!r) throw new Error(`no chunk ${n}`);
   fs.mkdirSync(path.join(work, 'chunks'), {recursive: true});
   const file = path.join(work, 'chunks', `chunk_${String(n).padStart(3, '0')}.mp4`);
-  const props = JSON.stringify({data: ep.id, fps, durationSec, fx: true});
+  const props = JSON.stringify({data: ep.id, fps, durationSec, fx: true, portrait: ep.format === 'short'});
   // one tab: two tabs sharing software WebGL corrupt frames
   const a = ['remotion', 'render', 'src/index.ts', 'PredictPhysics', file, `--props=${props}`, `--frames=${r.from}-${r.to}`, '--codec=h264', '--crf=16', '--muted', '--log=error',
     `--concurrency=${process.env.CONCURRENCY ?? 1}`, '--timeout=120000', '--gl=swangle'];
@@ -125,7 +125,7 @@ function verify(D) {
     ['physics matches theory', Object.values(ver).every((x) => x.pass), Object.entries(ver).map(([k, x]) => `${k}:${x.pass ? 'ok' : 'FAIL'}`).join(' ')],
     ['video codec h264', v.codec_name === 'h264', v.codec_name],
     ['pixel format yuv420p', v.pix_fmt === 'yuv420p', v.pix_fmt],
-    ['1920x1080', v.width === 1920 && v.height === 1080, `${v.width}x${v.height}`],
+    ...[ep.format === 'short' ? ['1080x1920 (9:16)', v.width === 1080 && v.height === 1920, `${v.width}x${v.height}`] : ['1920x1080', v.width === 1920 && v.height === 1080, `${v.width}x${v.height}`]],
     [`${fps} fps`, Math.abs(num / den - fps) < 0.01, v.r_frame_rate],
     ['audio stream (aac)', !!a && a.codec_name === 'aac', a ? `${a.codec_name} ${a.sample_rate}Hz ${a.channels}ch` : 'none'],
     [`duration ≈ ${D.toFixed(2)}s`, Math.abs(Number(info.format.duration) - D) < 0.15, Number(info.format.duration).toFixed(3)],

@@ -64,6 +64,7 @@ export interface Timeline {
   id: string;
   studio: Studio;
   acts?: Act[];
+  teaser?: string; // Shorts: next puzzle shown (set-up only) under the closing cliffhanger
   fps: number;
   duration: number;
   segments: Segment[];

@@ -16,12 +16,12 @@ import {GenericScene} from './GenericScene';
 import {Overlay} from './Overlay';
 import {FxEvent, Particles} from './Particles';
 
-export type PredictProps = {data: string; fps: number; durationSec: number; fx?: boolean};
+export type PredictProps = {data: string; fps: number; durationSec: number; fx?: boolean; portrait?: boolean};
 export const calculatePredictMetadata: CalculateMetadataFunction<PredictProps> = ({props}) => ({
   fps: props.fps,
   durationInFrames: Math.round(props.durationSec * props.fps),
-  width: 1920,
-  height: 1080,
+  width: props.portrait ? 1080 : 1920,
+  height: props.portrait ? 1920 : 1080,
 });
 
 const CameraRig: React.FC<{cam: Cam}> = ({cam}) => {
@@ -123,7 +123,8 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
   const {puzzle, st} = simAt(ep.tl, vt);
   const sim = ep.sims[puzzle];
   const pz = ep.tl.puzzles.find((p) => p.id === puzzle)!;
-  const cam = cameraAt(ep.tl, ep.sims, vt, puzzle, st);
+  const portrait = height > width;
+  const cam = cameraAt(ep.tl, ep.sims, vt, puzzle, st, portrait);
   const badges = ['question', 'choices', 'pause', 'reveal'].includes(seg.kind);
   const gsim = sim as unknown as {generic?: boolean; grid?: {pos: number[]; w: number; h: number}};
   // blueprint draw-on during the promise intro: lines first, then the set fills in
@@ -159,7 +160,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
         <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />
         {fx && <Fx replay={seg.kind === 'replay'} bloom={0.25} threshold={0.985} vignette={0.18} replayVignette={0.4} />}
       </ThreeCanvas>
-      <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} accent={act?.accent} />
+      <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} accent={act?.accent} portrait={portrait} />
     </AbsoluteFill>
   );
 };

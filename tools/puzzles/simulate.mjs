@@ -422,14 +422,21 @@ function dominoGrow(pz) {
 const SIMS = {'roll-race': rollRace, 'track-race': trackRace, 'domino-grow': dominoGrow, ...GENERIC_SIMS};
 const report = {};
 let ok = true;
-for (const pz of ep.puzzles) {
+for (const pz of [...ep.puzzles, ...(ep.teaser ? [ep.teaser] : [])]) {
   const t0 = Date.now();
   const {out, verify} = SIMS[pz.sim](pz);
   // frame the action, not the room: every generic shot is fitted to the moving objects
   if (out.generic) {
-    autoFrame(out, {...(pz.frame ?? {}), hookT: ep.hook?.puzzle === pz.id ? [ep.hook.from, ep.hook.to] : null});
-    const sz = (cam) => Math.min(...objectSizes(out, cam).map((o) => o.frac));
-    out.sizes = {wide: sz(out.cams.wide), reveal: sz(out.cams.reveal), replay: out.cams.replay ? sz(out.cams.replay) : null};
+    const hand = JSON.parse(JSON.stringify(out.cams));
+    const fo = {...(pz.frame ?? {}), hookT: ep.hook?.puzzle === pz.id ? [ep.hook.from, ep.hook.to] : null};
+    autoFrame(out, fo);
+    const sz = (o, cam) => Math.min(...objectSizes(o, cam).map((x) => x.frac));
+    out.sizes = {wide: sz(out, out.cams.wide), reveal: sz(out, out.cams.reveal), replay: out.cams.replay ? sz(out, out.cams.replay) : null};
+    // the same shots framed for a 9:16 Short
+    const p = {...out, cams: hand};
+    autoFrame(p, {...fo, ...(pz.framePortrait ?? {}), portrait: true, replayT: pz.replay ? [pz.replay.from, pz.replay.to] : null});
+    out.camsP = p.cams;
+    out.sizesP = {wide: sz(p, p.cams.wide), reveal: sz(p, p.cams.reveal)};
   }
   fs.writeFileSync(path.join(outDir, `${pz.id}.json`), JSON.stringify(out));
   report[pz.id] = verify;
