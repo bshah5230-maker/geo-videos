@@ -4,6 +4,9 @@ import {ToolkitCheck} from './ToolkitCheck';
 import {calculateMapMetadata, MapStory} from './map/MapStory';
 import type {MapStoryProps} from './map/types';
 import mapDemo from '../examples/map-demo.json';
+import {calculateTournamentMetadata, Tournament} from './tournaments/Tournament';
+import {TournamentLivePreview} from './tournaments/LivePreview';
+import type {TournamentProps} from './tournaments/types';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -36,6 +39,19 @@ export const Root: React.FC = () => (
       width={1920}
       height={1080}
     />
+    {/* Tournament: plays back public/tournament/<data>/ (built by npm run tournament). */}
+    <Composition
+      id="Tournament"
+      component={Tournament}
+      defaultProps={{data: 'current', fps: 30, durationSec: 80} as TournamentProps}
+      calculateMetadata={calculateTournamentMetadata}
+      durationInFrames={2400}
+      fps={30}
+      width={1920}
+      height={1080}
+    />
+    {/* Studio-only live physics preview (@react-three/rapier); never rendered. */}
+    <Composition id="TournamentLivePreview" component={TournamentLivePreview} durationInFrames={600} fps={30} width={1920} height={1080} />
     {/* MapDemo: the demo story, for previewing the tool in Remotion Studio. */}
     <Composition
       id="MapDemo"
