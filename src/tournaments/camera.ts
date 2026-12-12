@@ -97,7 +97,9 @@ export const buildCamera = (L: Loaded) => {
     const c = rig.crane;
     cands.opener = [add(add(add(grid, up, 3.2 + 22 * c), fwd, -11 - 10 * c), X, 3 + 9 * c), add(add(grid, fwd, 3 + 9 * (1 - c)), up, 0.5), 50];
     // Chase: behind and above the leaders.
-    cands.chase = [add(add(add(focus, fwd, -9.5), up, 4.0), X, 1.4), add(add(focus, fwd, 7), up, 0.6), 52];
+    // Higher in the stadium so swinging hammer heads never pass right across the lens.
+    const chaseUp = a.theme === 'neon' ? 6.2 : 4.0;
+    cands.chase = [add(add(add(focus, fwd, a.theme === 'neon' ? -11 : -9.5), up, chaseUp), X, 1.4), add(add(focus, fwd, 7), up, 0.6), 52];
     // Side angle: track alongside the pack.
     // In walled arenas (canyon) the side camera stays inside the walls, higher up.
     const sideX = a.arena.walls ? a.arena.width / 2 - 1.2 : a.arena.width / 2 + 5.5;
