@@ -43,6 +43,8 @@ env:
 
 jobs:
   prepare:
+    # Only the owner, only by hand, only in this repo (never forks / pull requests)
+    if: github.repository == 'bshah5230-maker/geo-videos' && github.event_name == 'workflow_dispatch' && github.actor == 'bshah5230-maker'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -56,6 +58,10 @@ jobs:
           repository: bshah5230-maker/video-stories
           token: ${{ secrets.STORIES_TOKEN }}
           path: _stories
+      - name: Tripwire - no workflow may run on pull requests from forks
+        run: |
+          if grep -rnE '^\s*(pull_request_target|pull_request|workflow_run)\s*:' .github/workflows/; then
+            echo "::error::A workflow has a pull-request trigger. Secrets must never be reachable from PRs."; exit 1; fi
       - name: Check inputs
         env:
           CHUNKS: ${{ inputs.chunks }}

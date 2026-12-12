@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   check:
+    # Only the owner, only by hand, only in this repo (never forks / pull requests)
+    if: github.repository == 'bshah5230-maker/geo-videos' && github.event_name == 'workflow_dispatch' && github.actor == 'bshah5230-maker'
     runs-on: ubuntu-latest   # standard runner = free on public repos
     timeout-minutes: 90
     steps:
