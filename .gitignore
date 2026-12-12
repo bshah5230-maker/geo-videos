@@ -7,3 +7,4 @@ __pycache__/
 .cache/
 public/tournament/
 public/show/
+public/puzzles/

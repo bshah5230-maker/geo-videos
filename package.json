@@ -7,7 +7,8 @@
     "studio": "remotion studio src/index.ts",
     "check": "remotion render src/index.ts ToolkitCheck out/toolkit-check.mp4",
     "tournament": "node tools/tournaments/build.mjs",
-    "show": "node tools/show/build.mjs"
+    "show": "node tools/show/build.mjs",
+    "puzzles": "node tools/puzzles/build.mjs"
   },
   "license": "MIT",
   "dependencies": {

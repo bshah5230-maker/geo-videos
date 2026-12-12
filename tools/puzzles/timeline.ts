@@ -1,0 +1,174 @@
+// Build the video timeline for a puzzle episode from its story file + simulation results.
+//
+//   npx tsx tools/puzzles/timeline.ts <episode.json> <simDir> <out timeline.json>
+//
+// Per puzzle: QUESTION → CHOICES → PAUSE (3-2-1) → SLOW-MO REVEAL → REPLAY (2nd angle) →
+// WINNER ✅ → WHY (one line at a time + diagram) → SCORE. Fails if more than 8 words of
+// overlay text are ever on screen at once (3D letter labels on objects are not counted).
+import fs from 'node:fs';
+import path from 'node:path';
+import type {ChoiceCue, Segment, SimData, SimMap, TextCue, Timeline} from '../../src/puzzles/types';
+import {countWords} from '../../src/puzzles/types';
+
+const [epPath, simDir, outPath] = process.argv.slice(2);
+if (!epPath || !simDir || !outPath) throw new Error('usage: timeline.ts <episode.json> <simDir> <out.json>');
+const ep = JSON.parse(fs.readFileSync(epPath, 'utf8'));
+const sims: Record<string, SimData> = {};
+for (const pz of ep.puzzles) sims[pz.id] = JSON.parse(fs.readFileSync(path.join(simDir, `${pz.id}.json`), 'utf8'));
+
+const T = {question: 3.4, question2: 2.8, choices: 4.6, pause: 4.0, winner: 3.0, whyLine: 3.1, whyIntro: 0.8, score: 2.4, endLine: 2.3};
+const COLORS = ['#ff5a5f', '#2f80ed', '#ffb703'];
+const tl: Timeline = {
+  id: ep.id, fps: ep.fps ?? 30, duration: 0, segments: [], simMaps: [], texts: [], choices: [], countdown: [], diagrams: [],
+  checks: [], coins: [], chips: [], sfx: [], puzzles: [],
+};
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+let t = 0;
+const seg = (kind: Segment['kind'], dur: number, puzzle: string | null, index: number) => {
+  const s = {from: r3(t), to: r3(t + dur), kind, puzzle, index};
+  tl.segments.push(s);
+  t += dur;
+  return s;
+};
+const text = (from: number, to: number, kind: TextCue['kind'], s: string) => tl.texts.push({from: r3(from), to: r3(to), kind, text: s});
+const simStatic = (s: Segment, puzzle: string, st: number) => tl.simMaps.push({from: s.from, to: s.to, puzzle, pts: [[s.from, st], [s.to, st]]});
+const lastFinish = (pz: string) => Math.max(...sims[pz].events.filter((e) => e.type === 'finish' || e.type === 'impact').map((e) => e.t));
+const endState = (pz: string) => (sims[pz].frames - 1) / sims[pz].hz;
+
+// ---------------------------------------------------------------- hook (teaser of the boss)
+{
+  const h = ep.hook;
+  const dur = (h.to - h.from) / h.speed;
+  const s = seg('hook', dur, h.puzzle, 0);
+  tl.simMaps.push({from: s.from, to: s.to, puzzle: h.puzzle, pts: [[s.from, h.from], [s.to, h.to]]});
+  const half = s.from + dur * 0.55;
+  text(s.from + 0.15, half, 'hook', h.lines[0]);
+  text(half, s.to - 0.1, 'hook', h.lines[1]);
+  tl.sfx.push({t: s.from + 0.1, type: 'whoosh'}, {t: half, type: 'pop'});
+}
+
+// ---------------------------------------------------------------- puzzles
+let score = 0;
+ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
+  const n = i + 1;
+  const colors: Record<string, string> = {};
+  pz.choices.forEach((c: {key: string}, k: number) => (colors[c.key] = COLORS[k]));
+  tl.puzzles.push({id: pz.id, sim: pz.sim, answer: pz.answer, colors});
+  const chipStart = t;
+  // QUESTION (one or two lines)
+  const qs = seg('question', T.question + (pz.question.length > 1 ? T.question2 : 0), pz.id, n);
+  simStatic(qs, pz.id, 0);
+  text(qs.from + 0.1, qs.to, 'tag', pz.tag);
+  if (pz.question.length === 1) text(qs.from + 0.35, qs.to - 0.05, 'question', pz.question[0]);
+  else {
+    text(qs.from + 0.35, qs.from + T.question2 + 0.2, 'question', pz.question[0]);
+    text(qs.from + T.question2 + 0.2, qs.to - 0.05, 'question', pz.question[1]);
+    tl.sfx.push({t: qs.from + T.question2 + 0.2, type: 'whoosh', gain: 0.7});
+  }
+  tl.sfx.push({t: qs.from + 0.3, type: 'whoosh'});
+  // CHOICES
+  const cs = seg('choices', T.choices, pz.id, n);
+  simStatic(cs, pz.id, 0);
+  pz.choices.forEach((_: unknown, k: number) => tl.sfx.push({t: cs.from + 0.35 + k * 0.55, type: 'pop'}));
+  // PAUSE + 3-2-1
+  const ps = seg('pause', T.pause, pz.id, n);
+  simStatic(ps, pz.id, 0);
+  text(ps.from + 0.1, ps.to - 0.1, 'pause', 'PAUSE AND PICK!');
+  tl.sfx.push({t: ps.from + 0.1, type: 'pop', gain: 0.8});
+  [3, 2, 1].forEach((k, j) => {
+    tl.countdown.push({t: r3(ps.from + 0.7 + j), n: k});
+    tl.sfx.push({t: ps.from + 0.7 + j, type: 'tick'});
+  });
+  // REVEAL (slow-mo, warp segments)
+  const pts: [number, number][] = [];
+  let st = 0;
+  let vt = t;
+  pts.push([r3(vt), 0]);
+  for (const w of pz.reveal) {
+    vt += (w.to - st) / w.speed;
+    st = w.to;
+    pts.push([r3(vt), st]);
+  }
+  const rs = seg('reveal', vt - t + 0.6, pz.id, n);
+  pts.push([rs.to, st + 0.6 * (pz.reveal[pz.reveal.length - 1].speed)]);
+  tl.simMaps.push({from: rs.from, to: rs.to, puzzle: pz.id, pts});
+  tl.sfx.push({t: rs.from, type: 'start'});
+  const slowEnd = pz.reveal[0].speed < 1 ? (pz.reveal.length > 1 ? pts[1][0] : rs.to) : rs.from;
+  if (slowEnd > rs.from) text(rs.from + 0.2, slowEnd, 'slowmo', 'SLOW MOTION');
+  // REPLAY from a second angle
+  const rp = pz.replay;
+  const rpDur = (rp.to - rp.from) / rp.speed;
+  const rps = seg('replay', rpDur, pz.id, n);
+  tl.simMaps.push({from: rps.from, to: rps.to, puzzle: pz.id, pts: [[rps.from, rp.from], [rps.to, rp.to]]});
+  text(rps.from + 0.1, rps.to - 0.1, 'replay', 'REPLAY');
+  tl.sfx.push({t: rps.from, type: 'rewind'});
+  // WINNER
+  const ws = seg('winner', T.winner, pz.id, n);
+  const settle = Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4);
+  tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, Math.min(st, settle)], [ws.from + 0.8, settle], [ws.to, settle]]});
+  text(ws.from + 0.35, ws.to, 'winner', pz.winner[0]);
+  text(ws.from + 0.9, ws.to, 'winner2', pz.winner[1]);
+  tl.checks.push({t: r3(ws.from + 0.15), puzzle: pz.id});
+  tl.sfx.push({t: ws.from + 0.15, type: 'ding'});
+  // WHY
+  const ys = seg('why', T.whyIntro + pz.why.length * T.whyLine, pz.id, n);
+  simStatic(ys, pz.id, settle);
+  text(ys.from + 0.1, ys.to, 'whyHead', 'WHY?');
+  pz.why.forEach((line: string, k: number) => {
+    const a = ys.from + T.whyIntro + k * T.whyLine;
+    text(a, a + T.whyLine - 0.05, 'why', line);
+    tl.sfx.push({t: a, type: 'pop', gain: 0.6});
+  });
+  tl.diagrams.push({from: ys.from, to: ys.to, puzzle: pz.id, type: pz.diagram});
+  tl.sfx.push({t: ys.from, type: 'whoosh', gain: 0.6});
+  // SCORE
+  const ss = seg('score', T.score, pz.id, n);
+  simStatic(ss, pz.id, settle);
+  score += 1;
+  text(ss.from + 0.15, ss.to - 0.05, 'score', '+1 IF YOU GOT IT');
+  tl.coins.push({t: r3(ss.from + 0.25), score});
+  tl.sfx.push({t: ss.from + 0.25, type: 'coin'});
+  // choices stay on screen from the choice segment until the winner card goes
+  // full cards while choosing; letter badges only from the pause until the winner card
+  tl.choices.push({from: cs.from, to: ws.from, compactAt: ps.from, puzzle: pz.id, items: pz.choices.map((c: {key: string; label: string}) => ({...c, color: colors[c.key]})), answer: pz.answer, revealAt: ws.from} as ChoiceCue);
+  tl.chips.push({from: r3(cs.from), to: r3(t), text: `${n}/${ep.puzzles.length}`});
+  void chipStart;
+});
+
+// ---------------------------------------------------------------- end card
+{
+  const lines: string[] = ep.end.lines;
+  const es = seg('end', lines.length * T.endLine + 0.8, ep.puzzles[ep.puzzles.length - 1].id, 0);
+  simStatic(es, ep.puzzles[ep.puzzles.length - 1].id, endState(ep.puzzles[ep.puzzles.length - 1].id));
+  lines.forEach((l, k) => {
+    const a = es.from + 0.2 + k * T.endLine;
+    text(a, k === lines.length - 1 ? es.to - 0.1 : a + T.endLine - 0.05, k === lines.length - 1 ? 'next' : 'end', l);
+    tl.sfx.push({t: a, type: k === lines.length - 1 ? 'whoosh' : 'pop'});
+  });
+}
+tl.duration = r3(t);
+
+// ---------------------------------------------------------------- 8-word check (every frame)
+const choiceWords = (c: ChoiceCue, vt: number) =>
+  c.items.reduce((s, it, k) => s + (vt >= c.compactAt ? 1 : vt >= c.from + 0.35 + k * 0.55 ? countWords(`${it.key} ${it.label}`) : 0), 0);
+let worst = {vt: 0, words: 0, what: ''};
+for (let f = 0; f < tl.duration * tl.fps; f++) {
+  const vt = f / tl.fps;
+  const txt = tl.texts.filter((x) => vt >= x.from && vt < x.to);
+  const ch = tl.choices.filter((x) => vt >= x.from && vt < x.to);
+  const chips = tl.chips.filter((x) => vt >= x.from && vt < x.to);
+  const cd = tl.countdown.filter((x) => vt >= x.t && vt < x.t + 0.95);
+  const dg = tl.diagrams.filter((x) => vt >= x.from && vt < x.to && x.type === 'domino-energy');
+  // choices are hidden while WHY/score show; the tag hides once choices appear
+  const words =
+    txt.reduce((s, x) => s + countWords(x.text), 0) + ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.length;
+  if (words > worst.words) worst = {vt, words, what: [...txt.map((x) => x.text), ...ch.map((c) => c.items.map((i) => `${i.key} ${i.label}`).join(' | ')), ...chips.map((c) => c.text)].join(' / ')};
+}
+fs.mkdirSync(path.dirname(outPath), {recursive: true});
+fs.writeFileSync(outPath, JSON.stringify(tl, null, 1));
+console.log(`timeline: ${tl.duration.toFixed(2)}s, ${tl.segments.length} segments, ${tl.texts.length} text cues`);
+console.log(`max words on screen: ${worst.words} at ${worst.vt.toFixed(2)}s (${worst.what})`);
+if (worst.words > 8) {
+  console.error('FAIL: more than 8 words on screen at once');
+  process.exit(2);
+}

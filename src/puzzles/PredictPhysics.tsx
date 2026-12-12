@@ -1,0 +1,147 @@
+// "Predict the Physics" puzzle episode: bright science-studio playback of pre-simulated puzzles
+// (Rapier) with GSAP camera, three.quarks particles, postprocessing and a text/diagram overlay.
+import React, {useMemo} from 'react';
+import {ThreeCanvas} from '@remotion/three';
+import {useThree} from '@react-three/fiber';
+import * as THREE from 'three';
+import {AbsoluteFill, CalculateMetadataFunction, useCurrentFrame, useVideoConfig} from 'remotion';
+import '@fontsource/anton/400.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/inter/900.css';
+import {Fx} from '../show/Show';
+import {cameraAt, Cam} from './camera';
+import {segmentAt, simAt, useEpisode, poseAt} from './data';
+import {Dominoes, RollRace, TrackRace} from './Scenes';
+import {Overlay} from './Overlay';
+import {FxEvent, Particles} from './Particles';
+
+export type PredictProps = {data: string; fps: number; durationSec: number; fx?: boolean};
+export const calculatePredictMetadata: CalculateMetadataFunction<PredictProps> = ({props}) => ({
+  fps: props.fps,
+  durationInFrames: Math.round(props.durationSec * props.fps),
+  width: 1920,
+  height: 1080,
+});
+
+const CameraRig: React.FC<{cam: Cam}> = ({cam}) => {
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  camera.position.set(...cam.pos);
+  camera.fov = cam.fov;
+  camera.near = 0.01;
+  camera.far = 400;
+  camera.updateProjectionMatrix();
+  camera.lookAt(...cam.target);
+  camera.updateMatrixWorld();
+  return null;
+};
+
+const Backdrop: React.FC = () => {
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {top: {value: new THREE.Color('#dfe6ee')}, mid: {value: new THREE.Color('#f4f6f9')}},
+        vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+        fragmentShader: 'uniform vec3 top; uniform vec3 mid; varying vec3 vP; void main(){ float h = clamp(vP.y*1.4,0.0,1.0); gl_FragColor = vec4(mix(mid, top, h),1.0); }',
+      }),
+    [],
+  );
+  return (
+    <mesh material={mat}>
+      <sphereGeometry args={[150, 32, 16]} />
+    </mesh>
+  );
+};
+
+// Shadow-casting key light that covers the area around `c` (size s metres).
+const Lights: React.FC<{c: [number, number, number]; s: number}> = ({c, s}) => (
+  <>
+    <hemisphereLight args={['#ffffff', '#d9dee6', 1.35]} />
+    <directionalLight
+      position={[c[0] + s * 0.5, c[1] + s * 1.4, c[2] + s * 0.7]}
+      intensity={2.1}
+      castShadow
+      shadow-mapSize-width={2048}
+      shadow-mapSize-height={2048}
+      shadow-camera-left={-s}
+      shadow-camera-right={s}
+      shadow-camera-top={s}
+      shadow-camera-bottom={-s}
+      shadow-camera-near={0.05}
+      shadow-camera-far={s * 5}
+      shadow-bias={-0.0003}
+      shadow-normalBias={0.01}
+      shadow-radius={6}
+    >
+      <object3D attach="target" position={c} />
+    </directionalLight>
+    <directionalLight position={[c[0] - s, c[1] + s * 0.6, c[2] - s * 0.4]} intensity={0.55} />
+  </>
+);
+
+export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
+  const frame = useCurrentFrame();
+  const {fps, width, height} = useVideoConfig();
+  const ep = useEpisode(data);
+  // particle events: impacts (sim clock) per puzzle + confetti at the right answer (video clock)
+  const fxEvents = useMemo(() => {
+    if (!ep) return {sim: {} as Record<string, FxEvent[]>, video: [] as FxEvent[]};
+    const sim: Record<string, FxEvent[]> = {};
+    for (const [id, s] of Object.entries(ep.sims)) {
+      sim[id] = s.events
+        .filter((e) => e.type === 'impact' && e.pos)
+        .map((e, i) => ({t: e.t, kind: 'dust' as const, pos: e.pos!, scale: s.sim === 'domino-grow' ? Math.max(0.25, (e.size ?? 1) * 1.2) : 0.6, seed: 1000 + i * 7919}));
+    }
+    const video: FxEvent[] = [];
+    ep.tl.checks.forEach((c, i) => {
+      const s = ep.sims[c.puzzle];
+      const pz = ep.tl.puzzles.find((p) => p.id === c.puzzle)!;
+      let pos: [number, number, number] = [0, 0.2, 0];
+      if (s.sim === 'domino-grow') {
+        const d = (s.geometry as {dims: {x: number; h: number}[]}).dims;
+        pos = [d[d.length - 1].x + 1.5, 0.3, 0];
+      } else {
+        const idx = (s.objects as {key: string}[]).findIndex((o) => o.key === pz.answer);
+        const P = new THREE.Vector3();
+        poseAt(s, idx, (s.frames - 1) / s.hz, P, new THREE.Quaternion());
+        pos = [P.x, P.y + 0.1, P.z];
+      }
+      video.push({t: c.t, kind: 'confetti', pos, scale: s.sim === 'domino-grow' ? 3 : 1, seed: 77 + i * 131});
+    });
+    return {sim, video};
+  }, [ep]);
+  if (!ep) return <AbsoluteFill style={{background: '#f4f6f9'}} />;
+
+  const vt = frame / fps;
+  const seg = segmentAt(ep.tl, vt);
+  const {puzzle, st} = simAt(ep.tl, vt);
+  const sim = ep.sims[puzzle];
+  const pz = ep.tl.puzzles.find((p) => p.id === puzzle)!;
+  const cam = cameraAt(ep.tl, ep.sims, vt, puzzle, st);
+  const badges = ['choices', 'pause', 'reveal', 'replay'].includes(seg.kind);
+  const light: [[number, number, number], number] =
+    sim.sim === 'roll-race' ? [[0, 0.3, 3.3], 5] : sim.sim === 'track-race' ? [[0, 0.8, 2.2], 4] : [[5.5, 0.5, 0], 8];
+
+  return (
+    <AbsoluteFill style={{background: '#f4f6f9'}}>
+      <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.0}}>
+        <CameraRig cam={cam} />
+        <Backdrop />
+        <fog attach="fog" args={['#f1f3f7', 18, 90]} />
+        <Lights c={light[0]} s={light[1]} />
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]} receiveShadow>
+          <planeGeometry args={[300, 300]} />
+          <meshStandardMaterial color="#f3f5f8" roughness={0.9} />
+        </mesh>
+        {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
+        {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
+        {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
+        <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />
+        <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />
+        {fx && <Fx replay={seg.kind === 'replay'} bloom={0.25} threshold={0.985} vignette={0.18} replayVignette={0.4} />}
+      </ThreeCanvas>
+      <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} />
+    </AbsoluteFill>
+  );
+};

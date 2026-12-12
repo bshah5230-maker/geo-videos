@@ -9,6 +9,7 @@ import {TournamentLivePreview} from './tournaments/LivePreview';
 import type {TournamentProps} from './tournaments/types';
 import {ShowLab} from './show/Lab';
 import {Show, calculateShowMetadata} from './show/Show';
+import {PredictPhysics, calculatePredictMetadata} from './puzzles/PredictPhysics';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -55,6 +56,16 @@ export const Root: React.FC = () => (
     {/* Studio-only live physics preview (@react-three/rapier); never rendered. */}
     <Composition id="TournamentLivePreview" component={TournamentLivePreview} durationInFrames={600} fps={30} width={1920} height={1080} />
     {/* Dev: every CC0 body with a retargeted clip */}
+    <Composition
+      id="PredictPhysics"
+      component={PredictPhysics}
+      calculateMetadata={calculatePredictMetadata}
+      durationInFrames={3900}
+      fps={30}
+      width={1920}
+      height={1080}
+      defaultProps={{data: 'ptp01', fps: 30, durationSec: 130, fx: true}}
+    />
     <Composition
       id="Show"
       component={Show}

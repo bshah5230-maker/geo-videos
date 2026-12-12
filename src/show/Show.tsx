@@ -125,7 +125,7 @@ const CameraRig: React.FC<{cam: CamState}> = ({cam}) => {
 };
 
 // Hold the first frame of each render tab until the postprocessing composer exists.
-const Fx: React.FC<{replay: boolean}> = ({replay}) => {
+export const Fx: React.FC<{replay: boolean; bloom?: number; threshold?: number; vignette?: number; replayVignette?: number}> = ({replay, bloom = 0.35, threshold = 0.9, vignette = 0.32, replayVignette = 0.65}) => {
   const ref = useRef<{passes: unknown[]} | null>(null);
   const advance = useThree((s) => s.advance);
   const [h] = useState(() => delayRender('postprocessing ready', {timeoutInMilliseconds: 30000}));
@@ -144,8 +144,8 @@ const Fx: React.FC<{replay: boolean}> = ({replay}) => {
   }, [advance, h]);
   return (
     <EffectComposer ref={ref as never} multisampling={0} frameBufferType={THREE.UnsignedByteType} enableNormalPass={false}>
-      <Bloom intensity={0.35} luminanceThreshold={0.9} luminanceSmoothing={0.1} mipmapBlur />
-      <Vignette offset={0.3} darkness={replay ? 0.65 : 0.32} />
+      <Bloom intensity={bloom} luminanceThreshold={threshold} luminanceSmoothing={0.1} mipmapBlur />
+      <Vignette offset={0.3} darkness={replay ? replayVignette : vignette} />
     </EffectComposer>
   );
 };

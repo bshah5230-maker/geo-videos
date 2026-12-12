@@ -1,0 +1,202 @@
+// On-screen text and graphics for puzzle episodes. Big bold type for phones; the timeline
+// builder guarantees at most 8 words of overlay text at any moment.
+import React from 'react';
+import {AbsoluteFill, interpolate, Sequence, spring, useVideoConfig} from 'remotion';
+import {Lottie, LottieAnimationData} from '@remotion/lottie';
+import ring from '../tournaments/lottie/countdown_ring.json';
+import check from './lottie/check.json';
+import coin from './lottie/coin.json';
+import type {SimData, Timeline} from './types';
+import {Diagram} from './Diagrams';
+import {DISPLAY, INK, UI} from './data';
+import {DOMINO_COLORS} from './Scenes';
+
+const card = '0 10px 40px rgba(20,33,61,.18)';
+const YEL = '#ffd23f';
+
+const useAnim = () => {
+  const {fps} = useVideoConfig();
+  return (vt: number, from: number, to: number) => {
+    const s = spring({frame: Math.round((vt - from) * fps), fps, config: {damping: 13, stiffness: 170}});
+    const out = interpolate(vt, [to - 0.22, to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+    return {s, o: Math.min(1, s * 1.6) * out};
+  };
+};
+
+export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt: number; beats: number[]}> = ({tl, sims, vt, beats}) => {
+  const {fps} = useVideoConfig();
+  const A = useAnim();
+  const f = (t: number) => Math.round(t * fps);
+  const texts = tl.texts.filter((x) => vt >= x.from && vt < x.to);
+  const choice = tl.choices.find((x) => vt >= x.from && vt < x.to);
+  const chip = tl.chips.find((x) => vt >= x.from && vt < x.to);
+  const dia = tl.diagrams.find((x) => vt >= x.from && vt < x.to);
+  const lastBeat = beats.filter((b) => b <= vt).pop() ?? -10;
+  const beatPulse = Math.exp(-(vt - lastBeat) * 7);
+  const whyOn = !!dia;
+
+  return (
+    <AbsoluteFill style={{fontFamily: UI, color: INK}}>
+      {/* puzzle chip (pulses on the music's beats, from librosa) */}
+      {chip && (
+        <div style={{position: 'absolute', top: 40, right: 48, background: INK, color: '#fff', fontFamily: DISPLAY, fontSize: 44, padding: '6px 22px', borderRadius: 16, transform: `scale(${1 + 0.06 * beatPulse})`, boxShadow: card}}>
+          {chip.text}
+        </div>
+      )}
+
+      {/* WHY panel backdrop + diagram */}
+      {whyOn && dia && (
+        <div style={{position: 'absolute', right: 40, top: 100, width: 900, height: 880, background: 'rgba(255,255,255,0.93)', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
+          <div style={{position: 'absolute', left: 60, top: 400}}>
+            <Diagram type={dia.type} t={vt - dia.from} sim={sims[dia.puzzle]} colors={tl.puzzles.find((p) => p.id === dia.puzzle)!.colors} palette={DOMINO_COLORS} />
+          </div>
+        </div>
+      )}
+
+      {texts.map((t, i) => {
+        const {s, o} = A(vt, t.from, t.to);
+        switch (t.kind) {
+          case 'hook':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: 90, opacity: o}}>
+                <div style={{fontFamily: DISPLAY, fontSize: 124, color: '#fff', textAlign: 'center', maxWidth: 1600, lineHeight: 1.04, transform: `scale(${0.85 + 0.15 * s})`, textShadow: '0 6px 0 #14213d, 0 0 30px rgba(20,33,61,.45)', WebkitTextStroke: '3px #14213d'}}>
+                  {t.text}
+                </div>
+              </AbsoluteFill>
+            );
+          case 'tag':
+            return (
+              <div key={i} style={{position: 'absolute', top: 44, left: 48, opacity: o, transform: `translateX(${(1 - s) * -200}px)`}}>
+                <div style={{background: t.text.includes('BOSS') ? '#ff3c78' : '#2f80ed', color: '#fff', fontFamily: DISPLAY, fontSize: 52, padding: '6px 26px', borderRadius: 16, boxShadow: card, letterSpacing: 2}}>{t.text}</div>
+              </div>
+            );
+          case 'question':
+          case 'pause':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: t.kind === 'pause' ? 120 : 150, opacity: o}}>
+                <div style={{background: t.kind === 'pause' ? YEL : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: 1600}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'pause' ? 112 : 96, textAlign: 'center', lineHeight: 1.05, color: INK}}>{t.text}</div>
+                </div>
+              </AbsoluteFill>
+            );
+          case 'slowmo':
+          case 'replay':
+            return (
+              <div key={i} style={{position: 'absolute', top: 44, left: 48, opacity: o, display: 'flex', alignItems: 'center', gap: 14, background: '#ff3c78', color: '#fff', padding: '8px 24px', borderRadius: 16, boxShadow: card}}>
+                <div style={{width: 0, height: 0, borderTop: '16px solid transparent', borderBottom: '16px solid transparent', borderLeft: t.kind === 'replay' ? 'none' : '24px solid #fff', borderRight: t.kind === 'replay' ? '24px solid #fff' : 'none'}} />
+                <span style={{fontFamily: DISPLAY, fontSize: 50, letterSpacing: 2}}>{t.text}</span>
+              </div>
+            );
+          case 'winner':
+          case 'winner2':
+            return (
+              <div key={i} style={{position: 'absolute', left: 0, right: 0, top: t.kind === 'winner' ? 150 : 330, display: 'flex', justifyContent: 'center', opacity: o}}>
+                <div
+                  style={{
+                    fontFamily: DISPLAY,
+                    fontSize: t.kind === 'winner' ? 140 : 64,
+                    color: t.kind === 'winner' ? '#fff' : INK,
+                    background: t.kind === 'winner' ? '#14213d' : '#fff',
+                    padding: t.kind === 'winner' ? '6px 50px' : '8px 34px',
+                    borderRadius: 28,
+                    boxShadow: card,
+                    transform: `scale(${0.75 + 0.25 * s})`,
+                  }}
+                >
+                  {t.kind === 'winner' ? (
+                    <span style={{display: 'flex', alignItems: 'center', gap: 18}}>
+                      <span style={{width: 150, height: 150, display: 'inline-block', margin: '-10px 0 -10px -30px'}}>
+                        <Sequence from={f(t.from - 0.2)} layout="none">
+                          <Lottie animationData={check as unknown as LottieAnimationData} loop={false} />
+                        </Sequence>
+                      </span>
+                      {t.text}
+                    </span>
+                  ) : (
+                    t.text
+                  )}
+                </div>
+              </div>
+            );
+          case 'whyHead':
+            return (
+              <div key={i} style={{position: 'absolute', right: 70, top: 120, width: 840, opacity: o}}>
+                <div style={{fontFamily: DISPLAY, fontSize: 84, color: '#ff3c78'}}>{t.text}</div>
+              </div>
+            );
+          case 'why':
+            return (
+              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: o, transform: `translateY(${(1 - s) * 30}px)`}}>
+                <div style={{fontFamily: DISPLAY, fontSize: 72, lineHeight: 1.05, color: INK}}>{t.text}</div>
+              </div>
+            );
+          case 'score':
+            return (
+              <div key={i} style={{position: 'absolute', left: 0, right: 0, bottom: 70, display: 'flex', justifyContent: 'center', opacity: o}}>
+                <div style={{display: 'flex', alignItems: 'center', gap: 10, background: INK, color: YEL, borderRadius: 30, padding: '4px 40px 4px 10px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`}}>
+                  <div style={{width: 130, height: 130}}>
+                    <Sequence from={f(t.from)} layout="none">
+                      <Lottie animationData={coin as unknown as LottieAnimationData} loop={false} />
+                    </Sequence>
+                  </div>
+                  <span style={{fontFamily: DISPLAY, fontSize: 88}}>{t.text}</span>
+                </div>
+              </div>
+            );
+          case 'end':
+          case 'next':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
+                <div style={{background: t.kind === 'next' ? INK : '#fff', color: t.kind === 'next' ? YEL : INK, borderRadius: 34, padding: '24px 60px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: 1700}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: 120, textAlign: 'center', lineHeight: 1.05}}>{t.text}</div>
+                </div>
+              </AbsoluteFill>
+            );
+          default:
+            return null;
+        }
+      })}
+
+      {/* choices: full cards while choosing, letter badges during the countdown and race */}
+      {choice &&
+        (() => {
+          const compact = vt >= choice.compactAt;
+          const outO = interpolate(vt, [choice.to - 0.2, choice.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+          return (
+            <div style={{position: 'absolute', left: 0, right: 0, bottom: compact ? 50 : 70, display: 'flex', justifyContent: 'center', gap: compact ? 22 : 40, opacity: outO}}>
+              {choice.items.map((it, k) => {
+                const at = choice.from + 0.35 + k * 0.55;
+                if (vt < at) return null;
+                const s = spring({frame: Math.round((vt - at) * fps), fps, config: {damping: 11, stiffness: 190}});
+                return compact ? (
+                  <div key={it.key} style={{width: 96, height: 96, borderRadius: 48, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 62, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '6px solid #fff', boxShadow: card}}>
+                    {it.key}
+                  </div>
+                ) : (
+                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
+                    <div style={{width: 110, height: 110, borderRadius: 55, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: 78, color: INK}}>{it.label}</div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+      {/* 3-2-1 countdown (tournament Lottie ring) */}
+      {tl.countdown.map((c, i) => (
+        <Sequence key={`cd${i}`} from={f(c.t)} durationInFrames={f(0.95)} layout="none">
+          <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', paddingTop: 120}}>
+            <div style={{position: 'relative', width: 460, height: 460}}>
+              <div style={{position: 'absolute', inset: 0}}>
+                <Lottie animationData={ring as unknown as LottieAnimationData} loop={false} />
+              </div>
+              <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: DISPLAY, fontSize: 210, color: '#fff'}}>{c.n}</div>
+            </div>
+          </AbsoluteFill>
+        </Sequence>
+      ))}
+
+    </AbsoluteFill>
+  );
+};
