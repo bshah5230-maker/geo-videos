@@ -15,6 +15,7 @@ import path from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {dominoRun} from './domino.mjs';
 import {GENERIC_SIMS} from './sims-generic.mjs';
+import {autoFrame, objectSizes} from './framing.mjs';
 
 const [epPath, outDir] = process.argv.slice(2);
 if (!epPath || !outDir) {
@@ -424,6 +425,12 @@ let ok = true;
 for (const pz of ep.puzzles) {
   const t0 = Date.now();
   const {out, verify} = SIMS[pz.sim](pz);
+  // frame the action, not the room: every generic shot is fitted to the moving objects
+  if (out.generic) {
+    autoFrame(out, {...(pz.frame ?? {}), hookT: ep.hook?.puzzle === pz.id ? [ep.hook.from, ep.hook.to] : null});
+    const sz = (cam) => Math.min(...objectSizes(out, cam).map((o) => o.frac));
+    out.sizes = {wide: sz(out.cams.wide), reveal: sz(out.cams.reveal), replay: out.cams.replay ? sz(out.cams.replay) : null};
+  }
   fs.writeFileSync(path.join(outDir, `${pz.id}.json`), JSON.stringify(out));
   report[pz.id] = verify;
   ok = ok && verify.pass;

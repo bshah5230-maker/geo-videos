@@ -56,10 +56,11 @@ const Backdrop: React.FC<{top: string; horizon: string}> = ({top, horizon}) => {
 };
 
 // Shadow-casting key light that covers the area around `c` (size s metres).
-const Lights: React.FC<{c: [number, number, number]; s: number}> = ({c, s}) => (
+const Lights: React.FC<{c: [number, number, number]; s: number; keyC?: string; rimC?: string}> = ({c, s, keyC = '#ffffff', rimC = '#ffffff'}) => (
   <>
-    <hemisphereLight args={['#ffffff', '#d9dee6', 1.35]} />
+    <hemisphereLight args={[keyC, '#d9dee6', 1.35]} />
     <directionalLight
+      color={keyC}
       position={[c[0] + s * 0.5, c[1] + s * 1.4, c[2] + s * 0.7]}
       intensity={2.1}
       castShadow
@@ -77,7 +78,7 @@ const Lights: React.FC<{c: [number, number, number]; s: number}> = ({c, s}) => (
     >
       <object3D attach="target" position={c} />
     </directionalLight>
-    <directionalLight position={[c[0] - s, c[1] + s * 0.6, c[2] - s * 0.4]} intensity={0.55} />
+    <directionalLight position={[c[0] - s, c[1] + s * 0.6, c[2] - s * 0.4]} intensity={rimC === '#ffffff' ? 0.55 : 1.6} color={rimC} />
   </>
 );
 
@@ -132,13 +133,20 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
     ? [[gsim.grid.pos[0], gsim.grid.h * 0.3, 0], Math.max(gsim.grid.w, gsim.grid.h) * 0.75]
     : sim.sim === 'roll-race' ? [[0, 0.3, 3.3], 5] : sim.sim === 'track-race' ? [[0, 0.8, 2.2], 4] : [[5.5, 0.5, 0], 8];
 
+  // per-act lighting: same indigo lab, different key/rim light and backdrop tint per act
+  const acts = ep.tl.acts ?? [];
+  const pIdx = ep.tl.puzzles.findIndex((p) => p.id === puzzle);
+  const act = [...acts].reverse().find((a) => ep.tl.puzzles.findIndex((p) => p.id === a.from) <= pIdx);
+  const mix = (a: string, b: string | undefined, k: number) => (b ? '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString() : a);
+  const bTop = mix(ep.tl.studio.top, act?.tint, 0.45);
+  const bHor = mix(ep.tl.studio.horizon, act?.tint, 0.3);
   return (
-    <AbsoluteFill style={{background: ep.tl.studio.horizon}}>
+    <AbsoluteFill style={{background: bHor}}>
       <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.0}}>
         <CameraRig cam={cam} />
-        <Backdrop top={ep.tl.studio.top} horizon={ep.tl.studio.horizon} />
-        <fog attach="fog" args={[ep.tl.studio.horizon, 14, 70]} />
-        <Lights c={light[0]} s={light[1]} />
+        <Backdrop top={bTop} horizon={bHor} />
+        <fog attach="fog" args={[bHor, 14, 70]} />
+        <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]} receiveShadow>
           <planeGeometry args={[300, 300]} />
           <meshStandardMaterial color={ep.tl.studio.floor} roughness={0.9} />
@@ -151,7 +159,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
         <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />
         {fx && <Fx replay={seg.kind === 'replay'} bloom={0.25} threshold={0.985} vignette={0.18} replayVignette={0.4} />}
       </ThreeCanvas>
-      <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} />
+      <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} accent={act?.accent} />
     </AbsoluteFill>
   );
 };

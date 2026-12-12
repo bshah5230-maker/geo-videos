@@ -51,9 +51,19 @@ export interface Studio {
   floor: string;
 }
 
+export interface Act {
+  from: string; // first puzzle id of this act
+  name: string;
+  key: string; // key light colour
+  rim: string; // coloured back/rim light
+  accent: string; // UI accent (chip ring, WHY card bar)
+  tint: string; // backdrop tint mixed into the studio colours
+}
+
 export interface Timeline {
   id: string;
   studio: Studio;
+  acts?: Act[];
   fps: number;
   duration: number;
   segments: Segment[];

@@ -102,6 +102,16 @@ const hsl = (hex) => {
 };
 const grey = ['top', 'horizon', 'floor'].filter((k) => !ep.studio?.[k] || hsl(ep.studio[k]).s < 0.2 || hsl(ep.studio[k]).l > 0.9);
 add('Variety', 'Coloured studio (not white / grey)', !grey.length, grey.length ? `too white/grey: ${grey.join(', ')}` : `${ep.studio?.name}`);
+// colour fatigue: lighting + accent must change at least every 3 puzzles (same set, new light)
+{
+  const acts = ep.acts ?? [];
+  const idx = (id) => ep.puzzles.findIndex((p) => p.id === id);
+  const starts = acts.map((a) => idx(a.from)).filter((i) => i >= 0).sort((a, b) => a - b);
+  const spans = starts.map((s0, k) => (starts[k + 1] ?? ep.puzzles.length) - s0);
+  const distinct = new Set(acts.map((a) => `${a.key}|${a.rim}|${a.accent}`)).size === acts.length;
+  const okActs = starts[0] === 0 && spans.every((n) => n <= 3) && distinct && acts.every((a) => a.key && a.rim && a.accent && a.tint);
+  add('Variety', 'Lighting / accent changes at least every 3 puzzles', okActs, acts.length ? `${acts.length} acts, spans ${spans.join('/')}` : 'no acts defined');
+}
 const cmp = last(5);
 add('Variety', 'Comparison table vs the last 5 episodes generated', true, `${cmp.length} previous episode(s)`);
 
@@ -124,6 +134,45 @@ if (phase === 'final') {
   const hookSeg = tl.segments.find((s) => s.kind === 'hook');
   const hookTxt = tl.texts.filter((t) => t.kind === 'hook');
   add('Structure', 'Hook in the first 3 s, on a dark box', hookSeg && hookSeg.from === 0 && hookTxt.length && hookTxt[0].from <= 0.5 && hookTxt.every((t) => t.from < 3), hookTxt.length ? `claim at ${hookTxt[0].from}s` : 'no hook text');
+  // NO SPOILERS: the hook may show the boss being set up, never how it ends
+  const simOf = (id) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(work, `${id}.json`), 'utf8'));
+    } catch {
+      return null;
+    }
+  };
+  if (hookSeg) {
+    const hs = simOf(hookSeg.puzzle);
+    const maps = tl.simMaps.filter((m) => m.from >= hookSeg.from - 1e-6 && m.to <= hookSeg.to + 1e-6);
+    const used = Math.max(0, ...maps.flatMap((m) => m.pts.map((q) => q[1])));
+    const first = hs ? Math.min(...hs.events.map((e) => e.t)) : 0;
+    const limit = 0.5 * first; // stop well before the first decisive moment (landing, lift-off, hit...)
+    add('Structure', 'Hook never shows an answer (cuts before the outcome)', hs && hs.events.length && used <= limit + 1e-6, hs ? `hook shows sim 0–${used.toFixed(3)} s; first outcome at ${first.toFixed(3)} s (limit ${limit.toFixed(3)} s)` : 'hook sim missing');
+    const words = (x) => String(x).toUpperCase().replace(/[^A-Z0-9×½⅓¼]+/g, ' ').trim();
+    const hookWords = ` ${hookTxt.map((t) => words(t.text)).join(' ')} `;
+    const leaks = [];
+    for (const pz of ep.puzzles) {
+      const right = pz.choices?.find((c) => c.key === pz.answer)?.label;
+      const wrong = (pz.choices ?? []).filter((c) => c.key !== pz.answer).map((c) => words(c.label));
+      // a label that is also a wrong choice (e.g. "TIE" vs "TIE") can't leak by itself
+      if (right && !wrong.includes(words(right)) && hookWords.includes(` ${words(right)} `)) leaks.push(`${pz.id} answer`);
+      for (const w of pz.winner ?? []) if (words(w).length > 3 && hookWords.includes(words(w))) leaks.push(`${pz.id} winner line`);
+    }
+    add('Structure', 'Hook text gives away no answer', !leaks.length, leaks.join(', ') || 'clean');
+  }
+  // SIZE: the moving objects must read on a phone, not just the grid wall behind them
+  const small = [];
+  for (const pz of ep.puzzles) {
+    const sm = simOf(pz.id);
+    if (!sm?.sizes) continue;
+    // question shot ≥ 6% (it pushes in from there), reveal ≥ 7%; a lower floor needs a written reason
+    const ex = pz.frame?.minSize;
+    if (ex !== undefined && (!pz.frame?.sizeReason || ex < 0.035)) small.push(`${pz.id}: minSize ${ex} needs a reason and ≥ 0.035`);
+    const need = {wide: ex ?? 0.06, reveal: ex ?? 0.07};
+    for (const shot of ['wide', 'reveal']) if (sm.sizes[shot] < need[shot]) small.push(`${pz.id} ${shot} ${(sm.sizes[shot] * 100).toFixed(1)}% < ${(need[shot] * 100).toFixed(1)}%`);
+  }
+    add('Structure', 'Objects big on screen (≥ 6% of frame height in the question shot, ≥ 7% in the reveal)', !small.length, small.join('; ') || `${ep.puzzles.filter((pz) => pz.frame?.minSize === undefined).length} puzzles at full size` + ep.puzzles.filter((pz) => pz.frame?.minSize !== undefined).map((pz) => `; ${pz.id} allowed ${(pz.frame.minSize * 100).toFixed(1)}% (${pz.frame.sizeReason})`).join(''));
   add('Structure', '"Keep score… the last one is the hardest" promise', tl.texts.some((t) => t.kind === 'promise'), '');
   const reveals = tl.segments.filter((s) => s.kind === 'reveal');
   const cdOk = reveals.every((r) => {
@@ -142,6 +191,8 @@ if (phase === 'final') {
     add('Structure', 'Score reveal + comment prompt + next-episode tease', ['scorecard', 'comment', 'tease'].every((k) => tl.texts.some((t) => t.kind === k)), '');
     add('Structure', 'Length 8–10 minutes', tl.duration >= 480 && tl.duration <= 600, `${(tl.duration / 60).toFixed(2)} min`);
   }
+  const longQ = ep.puzzles.flatMap((pz) => (pz.question ?? []).filter((q) => q.length > 34).map((q) => `${pz.id}: ${q.length} chars`));
+  add('Structure', 'Question lines fit on one line (≤ 34 characters, never covers the objects)', !longQ.length, longQ.join(', ') || 'ok');
   add('Structure', 'Max 8 words on screen', (tl.maxWords ?? 0) <= 8, `max ${tl.maxWords}`);
 }
 

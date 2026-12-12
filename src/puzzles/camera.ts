@@ -65,8 +65,19 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
       case 'intro':
       case 'promise':
         return {pos: L(wide.pos, push.pos, e), target: wide.target, fov: wide.fov};
-      case 'reveal':
-        return drift(c.reveal, e);
+      case 'realtime':
+      case 'reveal': {
+        const f = (c.reveal as Cam & {follow?: {body: number; d: number; dir: V3; minY: number}}).follow;
+        if (!f) return drift(c.reveal, e);
+        // tracking reveal: average the object's height over ±0.1 s of sim time (no jitter)
+        let y = 0;
+        for (let k = -2; k <= 2; k++) {
+          poseAt(sim, f.body, Math.max(0, st + k * 0.05), P, Q);
+          y += P.y / 5;
+        }
+        const t: V3 = [c.reveal.target[0], Math.max(f.minY, y), c.reveal.target[2]];
+        return {pos: [t[0] + f.dir[0] * f.d, t[1] + f.dir[1] * f.d, t[2] + f.dir[2] * f.d], target: t, fov: c.reveal.fov};
+      }
       case 'replay':
         return drift(c.replay, e);
       case 'outro':
@@ -81,6 +92,7 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
     switch (sp.shot) {
       case 'intro':
         return {pos: L([2.7, 1.7, -1.7], [1.25, 1.0, -1.05], e), target: L([0, 0.5, 0.7], [0, 0.72, 0.15], e), fov: 42 - 6 * e};
+      case 'realtime':
       case 'reveal': {
         const z = Math.min(g.wallZ - 0.6, leadZ(sim, st));
         const y = yAt(z);
@@ -101,6 +113,7 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
     switch (sp.shot) {
       case 'intro':
         return {pos: L([4.4, 2.6, -0.9], [3.3, 2.1, -0.15], e), target: L([0, 0.9, 1.7], [0, 1.15, 1.25], e), fov: 44 - 4 * e};
+      case 'realtime':
       case 'reveal': {
         const z = Math.min(g.Lz + 0.6, Math.max(1.4, leadZ(sim, st)));
         return {pos: [3.3, 2.3, -0.9 + 0.25 * z], target: [0, 0.7, 1.3 + 0.35 * z], fov: 44};

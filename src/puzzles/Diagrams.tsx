@@ -6,7 +6,7 @@ import type {SimData} from './types';
 import {INK} from './data';
 
 const W = 780;
-const H = 430;
+const H = 530; // fills the WHY card's 840 × 570 diagram area (scaled ×1.07)
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
 // Arrow → (moving) and curled arrow ↻ (spinning) icons for the legend.
@@ -164,7 +164,11 @@ const Strobe: React.FC<{t: number; sim: SimData; d: DiagData}> = ({t, sim, d}) =
   const y0 = Math.min(d.ground ?? 0, ...ys) - 0.05;
   const y1 = Math.max(...ys) + 0.1;
   const k = Math.min((W - 80) / (x1 - x0 || 1), (H - 60) / (y1 - y0 || 1));
-  const sx = (x: number) => 40 + (x - x0) * k + ((W - 80) - (x1 - x0) * k) / 2;
+  // side-by-side drops: spread the columns sideways (only the heights carry the meaning)
+  const kx = (x1 - x0) < 0.8 * (y1 - y0) ? Math.min((W - 160) / (x1 - x0 || 1), 2.6 * k) : k;
+  const sx = (x: number) => 40 + (x - x0) * kx + ((W - 80) - (x1 - x0) * kx) / 2;
+  const objs = (sim as unknown as {objects?: {size?: number[]}[]}).objects ?? [];
+  const rad = (b: number) => Math.max(15, Math.min(34, (objs[b]?.size?.[0] ?? 0.05) * k));
   const sy = (y: number) => H - 30 - (y - y0) * k;
   const shown = Math.floor(clamp(t / 2.2) * times.length);
   const cols = ['#ffd23f', '#2ec4b6', '#ff6b6b'];
@@ -172,15 +176,15 @@ const Strobe: React.FC<{t: number; sim: SimData; d: DiagData}> = ({t, sim, d}) =
     <svg width={W} height={H}>
       <line x1={20} x2={W - 20} y1={sy(d.ground ?? 0)} y2={sy(d.ground ?? 0)} stroke="#c9cfe0" strokeWidth={4} />
       {d.guides && times.slice(0, shown).map((s, i) => <line key={`g${i}`} x1={20} x2={W - 20} y1={sy(pts[0][i].y)} y2={sy(pts[0][i].y)} stroke="#e4e7f0" strokeWidth={2} strokeDasharray="6 8" />)}
-      {tips.slice(0, shown).map((p, i) => <circle key={`t${i}`} cx={sx(p.x)} cy={sy(p.y)} r={7} fill="#ff3c78" opacity={0.85} />)}
-      {pts.map((arr: {x: number; y: number}[], b: number) => arr.slice(0, shown).map((p, i) => <circle key={`${b}-${i}`} cx={sx(p.x)} cy={sy(p.y)} r={13} fill={cols[b % cols.length]} stroke={INK} strokeWidth={2} opacity={0.35 + 0.65 * (i + 1) / Math.max(1, shown)} />))}
+      {tips.slice(0, shown).map((p, i) => <circle key={`t${i}`} cx={sx(p.x)} cy={sy(p.y)} r={12} fill="#ff3c78" opacity={0.85} />)}
+      {pts.map((arr: {x: number; y: number}[], b: number) => arr.slice(0, shown).map((p, i) => <circle key={`${b}-${i}`} cx={sx(p.x)} cy={sy(p.y)} r={rad(d.bodies[b])} fill={cols[b % cols.length]} stroke={INK} strokeWidth={2} opacity={0.35 + 0.65 * (i + 1) / Math.max(1, shown)} />))}
     </svg>
   );
 };
 
 const Bars: React.FC<{t: number; d: DiagData}> = ({t, d}) => {
   const max = Math.max(...d.bars.map((b: {value: number}) => b.value), d.line ?? 0) * 1.15;
-  const bw = Math.min(170, (W - 120) / d.bars.length - 40);
+  const bw = Math.min(230, (W - 120) / d.bars.length - 40);
   const sy = (v: number) => H - 50 - (v / max) * (H - 90);
   return (
     <svg width={W} height={H}>
@@ -191,7 +195,7 @@ const Bars: React.FC<{t: number; d: DiagData}> = ({t, d}) => {
         return (
           <g key={i}>
             <rect x={x} y={sy(b.value * g)} width={bw} height={H - 50 - sy(b.value * g)} rx={12} fill={b.color} stroke={INK} strokeWidth={3} />
-            {b.label && <text x={x + bw / 2} y={H - 14} textAnchor="middle" fontSize={34} fontFamily="Anton, Inter, sans-serif" fill={INK}>{b.label}</text>}
+            {b.label && <text x={x + bw / 2} y={H - 10} textAnchor="middle" fontSize={42} fontFamily="Anton, Inter, sans-serif" fill={INK}>{b.label}</text>}
           </g>
         );
       })}

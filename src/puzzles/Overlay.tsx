@@ -13,6 +13,7 @@ import {DOMINO_COLORS} from './Scenes';
 
 const card = '0 10px 40px rgba(20,33,61,.18)';
 const YEL = '#ffd23f';
+const DIA_SCALE = Math.min(840 / 780, 570 / 430);
 
 const useAnim = () => {
   const {fps} = useVideoConfig();
@@ -23,7 +24,7 @@ const useAnim = () => {
   };
 };
 
-export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt: number; beats: number[]}> = ({tl, sims, vt, beats}) => {
+export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt: number; beats: number[]; accent?: string}> = ({tl, sims, vt, beats, accent}) => {
   const {fps} = useVideoConfig();
   const A = useAnim();
   const f = (t: number) => Math.round(t * fps);
@@ -39,7 +40,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
     <AbsoluteFill style={{fontFamily: UI, color: INK}}>
       {/* puzzle chip (pulses on the music's beats, from librosa) */}
       {chip && (
-        <div style={{position: 'absolute', top: 40, right: 48, background: INK, color: '#fff', fontFamily: DISPLAY, fontSize: 44, padding: '6px 22px', borderRadius: 16, transform: `scale(${1 + 0.06 * beatPulse})`, boxShadow: card}}>
+        <div style={{position: 'absolute', top: 40, right: 48, background: INK, color: '#fff', fontFamily: DISPLAY, fontSize: 44, padding: '6px 22px', borderRadius: 16, transform: `scale(${1 + 0.06 * beatPulse})`, boxShadow: card, border: accent ? `6px solid ${accent}` : undefined}}>
           {chip.text}
         </div>
       )}
@@ -47,8 +48,12 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
       {/* WHY panel backdrop + diagram */}
       {whyOn && dia && (
         <div style={{position: 'absolute', right: 40, top: 100, width: 900, height: 880, background: '#ffffff', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
-          <div style={{position: 'absolute', left: 60, top: 360}}>
-            <Diagram type={dia.type} t={vt - dia.from} sim={sims[dia.puzzle]} colors={tl.puzzles.find((p) => p.id === dia.puzzle)!.colors} palette={DOMINO_COLORS} />
+          {accent && <div style={{position: 'absolute', left: 0, right: 0, top: 0, height: 14, background: accent, borderRadius: '36px 36px 0 0'}} />}
+          {/* diagram fills everything under the text: 840 × 570 area, scaled up from the 780 × 430 drawing */}
+          <div style={{position: 'absolute', left: 30, top: 290, width: 840, height: 570, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
+            <div style={{transform: `scale(${DIA_SCALE})`, transformOrigin: 'center center'}}>
+              <Diagram type={dia.type} t={vt - dia.from} sim={sims[dia.puzzle]} colors={tl.puzzles.find((p) => p.id === dia.puzzle)!.colors} palette={DOMINO_COLORS} />
+            </div>
           </div>
         </div>
       )}

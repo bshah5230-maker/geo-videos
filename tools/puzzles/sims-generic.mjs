@@ -230,7 +230,7 @@ export function stackBounce(pz) {
   const hTheory = cs - r + (vS2 * vS2) / (2 * G);
   const start = h + 2 * R + gap; // small ball's bottom at release
   const verify = {sim: 'stack-bounce', bounceSim: r5(topSmall), bounceTheory: r5(hTheory), ratioSim: r5(topSmall / start), ratioTheory: r5(hTheory / start), aloneRatio: r5(topAlone / start), measuredDemo: 'Howard CC JRIP 2023: 1 m drop -> about 3 m (3x)'};
-  verify.pass = rel(topSmall, hTheory) < 0.02 && topSmall / start > 2.5 && topSmall / start < 4.2;
+  verify.pass = rel(topSmall, hTheory) < 0.02 && topSmall / start > (P.claimAtLeast ?? 2.5) && topSmall / start < 4.2;
   const hmax = Math.max(topSmall + 0.4, start + 0.6);
   return {
     out: out('stack-bounce', rec, [
@@ -345,7 +345,7 @@ export function tiltRamp(pz) {
   return {
     out: {
       sim: 'tilt-ramp', generic: true, hz: REC_HZ, frames: recFrames[0].length / 7, bodies: recFrames,
-      objects: [{key: 'BOARD', shape: 'box', size: [L, T, 0.9], color: '#efeaff', look: 'board'}, ...P.blocks.map((b) => ({key: b.key, shape: 'box', size: [b.w, b.h, b.d], color: COL[b.key], trail: true}))],
+      objects: [{key: 'BOARD', shape: 'box', size: [L, T, 0.9], color: '#efeaff', look: 'board', noSize: true}, ...P.blocks.map((b) => ({key: b.key, shape: 'box', size: [b.w, b.h, b.d], color: COL[b.key], trail: true}))],
       statics: [
         {shape: 'box', size: [0.12, 0.3, 0.9], pos: [hinge.x, 0.15, 0], color: '#5b4fc9'},
         {shape: 'cylinder', size: [0.035, 0.95], pos: [hinge.x, hinge.y, 0], rot: [Math.PI / 2, 0, 0], color: '#ffd23f', visualOnly: true},
@@ -366,7 +366,7 @@ function loopPath(P, startCentreY) {
   // 2D path (x, y) of the TRACK SURFACE: straight 40° ramp → fillet → flat → loop (φ 0..300°)
   const R = P.R;
   const pts = [];
-  const a = (40 * Math.PI) / 180;
+  const a = ((P.rampDeg ?? 40) * Math.PI) / 180;
   const rho = 0.25;
   const topY = startCentreY - P.r; // surface height under the ball at the start (approx.)
   const rampTop = topY + 0.05;
@@ -399,7 +399,7 @@ export function loopHeights(pz) {
   floor(w, 0.8, 0.2);
   const {R, r} = P;
   const half = 0.06;
-  const zs = [-0.7, 0, 0.7];
+  const zs = [-1, 0, 1].map((k) => k * (P.laneGap ?? 0.7));
   const tracks = P.startCentres.map((yc, i) => {
     const {pts, loopStart} = loopPath(P, yc);
     const z = zs[i];
@@ -454,7 +454,7 @@ export function loopHeights(pz) {
       marks: [{y: 2 * R, label: 'LOOP TOP'}],
       grid: {pos: [-0.5, 0, -1.3], w: 4.4, h: 1.6},
       cams: {wide: {pos: [1.6, 1.5, 3.4], target: [-0.4, 0.45, 0], fov: 46}, push: {pos: [1.4, 1.35, 3.0]}, reveal: {pos: [1.5, 1.4, 3.1], target: [-0.3, 0.45, 0], fov: 46},
-        replay: {pos: [0.3, 0.55, 1.6], target: [0, 0.4, 0.7], fov: 50}, outro: {pos: [1.6, 1.45, 3.3], target: [-0.3, 0.45, 0], fov: 46}},
+        replay: {pos: [0.3, 0.55, 0.9 + (P.laneGap ?? 0.7)], target: [0, 0.4, P.laneGap ?? 0.7], fov: 50}, outro: {pos: [1.6, 1.45, 3.3], target: [-0.3, 0.45, 0], fov: 46}},
       events: fell.map((f, i) => f && {t: r5(f.t), type: 'fall', key: 'ABC'[i], size: 0.3, pos: [0, 0.05, tracks[i].z]}).filter(Boolean),
       diagram: {kind: 'bars', words: 0, bars: tracks.map((tr, i) => ({label: '', value: r5(tr.startCentre), color: COL['ABC'[i]]})), line: r5(needCentre)},
     }),
@@ -704,7 +704,7 @@ export function hingedBoard(pz) {
   verify.pass = inCup && tipAcc !== null && rel(tipAcc, tipTheory) < 0.08;
   return {
     out: out('hinged-board', rec, [
-      {key: 'BOARD', shape: 'compound', color: '#ffd23f', parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: '#ffd23f'}, ...parts.map(([x, y, z, hx, hy, hz]) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: '#ff3c78'})), {shape: 'box', size: [0.008, teeH, 0.008], pos: [L / 2 - 0.01, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
+      {key: 'BOARD', shape: 'compound', noSize: true, color: '#ffd23f', parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: '#ffd23f'}, ...parts.map(([x, y, z, hx, hy, hz]) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: '#ff3c78'})), {shape: 'box', size: [0.008, teeH, 0.008], pos: [L / 2 - 0.01, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
       {key: 'A', shape: 'sphere', size: [r], color: '#2ec4b6', look: 'glossy', trail: true},
     ], {
       statics: [

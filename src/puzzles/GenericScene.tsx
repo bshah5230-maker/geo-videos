@@ -14,7 +14,7 @@ const P = new THREE.Vector3();
 const Q = new THREE.Quaternion();
 
 // ---------------------------------------------------------------- textures
-const gridTex = (w: number, h: number) =>
+const gridTex = (w: number, h: number, skip: number[] = []) =>
   canvasTex(Math.round(w * 200), Math.round(h * 200), (g) => {
     const W = g.canvas.width;
     const H = g.canvas.height;
@@ -22,7 +22,7 @@ const gridTex = (w: number, h: number) =>
     g.clearRect(0, 0, W, H);
     for (let i = 0; i <= w * 10; i++) {
       const x = (i / (w * 10)) * W;
-      g.strokeStyle = i % 10 === 0 ? 'rgba(255,255,255,0.55)' : i % 5 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)';
+      g.strokeStyle = i % 10 === 0 ? 'rgba(255,255,255,0.4)' : i % 5 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)';
       g.lineWidth = i % 10 === 0 ? 4 : 2;
       g.beginPath();
       g.moveTo(x, 0);
@@ -31,13 +31,13 @@ const gridTex = (w: number, h: number) =>
     }
     for (let j = 0; j <= h * 10; j++) {
       const y = H - (j / (h * 10)) * H;
-      g.strokeStyle = j % 10 === 0 ? 'rgba(255,255,255,0.55)' : j % 5 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)';
+      g.strokeStyle = j % 10 === 0 ? 'rgba(255,255,255,0.4)' : j % 5 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.08)';
       g.lineWidth = j % 10 === 0 ? 4 : 2;
       g.beginPath();
       g.moveTo(0, y);
       g.lineTo(W, y);
       g.stroke();
-      if (j % 10 === 0 && j > 0) {
+      if (j % 10 === 0 && j > 0 && !skip.some((y) => Math.abs(y - j / 10) < 0.2)) {
         g.fillStyle = 'rgba(255,255,255,0.75)';
         g.font = 'bold 44px "DejaVu Sans", Arial, sans-serif';
         g.fillText(`${j / 10} m`, 14, y - 12);
@@ -196,10 +196,13 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       });
       return {tr, top, rails};
     });
-    const grid = g.grid ? {tex: gridTex(g.grid.w, g.grid.h), ...g.grid} : null;
+    // metre labels make way for height marks (START, LOOP TOP...) so labels never overlap
+    const grid = g.grid ? {tex: gridTex(g.grid.w, g.grid.h, (g.marks ?? []).map((m) => m.y - (g.grid!.pos[1] ?? 0))), ...g.grid} : null;
     const tags = g.objects.map((o) => (o.tag ? labelTex(o.tag, '#14213d') : o.key.length === 1 ? badgeTex(o.key, o.color) : null));
     const markTex = (g.marks ?? []).map((m) => labelTex(m.label, 'rgba(255,255,255,0.9)', '#14213d'));
-    return {objs, statics, tracks, grid, tags, markTex};
+    // one neutral ghost material for every object: trails look identical, so they never hint
+    const ghostMat = new THREE.MeshBasicMaterial({color: '#ffffff', transparent: true});
+    return {objs, statics, tracks, grid, tags, markTex, ghostMat};
   }, [g]);
 
   const ghosts = trails ? [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4] : [];
@@ -212,11 +215,11 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       return (
         <group key={`b${i}${key}`} position={pos} quaternion={q}>
           {r.parts.map((p, k) => (
-            <Solid key={k} geo={p.geo} mat={p.mat} bp={bp} position={p.pos} ghost={ghost} />
+            <Solid key={k} geo={p.geo} mat={ghost === undefined ? p.mat : res.ghostMat} bp={bp} position={p.pos} ghost={ghost} />
           ))}
         </group>
       );
-    return <Solid key={`b${i}${key}`} geo={r.geo!} mat={r.mat!} bp={bp} position={pos} quaternion={q} ghost={ghost} />;
+    return <Solid key={`b${i}${key}`} geo={r.geo!} mat={ghost === undefined ? r.mat! : res.ghostMat} bp={bp} position={pos} quaternion={q} ghost={ghost} />;
   };
 
   return (
@@ -259,7 +262,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
             poseAt(sim, i, st, P, Q);
             const sz = o.size ?? [0.1];
             const h = o.shape === 'sphere' ? sz[0] : (sz[1] ?? 0.1) / 2;
-            const scale = Math.max(o.tag ? 0.2 : 0.09, Math.min(0.55, sz[0] * 2.6));
+            const scale = o.tag ? Math.max(0.12, Math.min(0.2, sz[0] * 1.1)) : Math.max(0.08, Math.min(0.26, sz[0] * 1.6));
             return (
               <sprite position={[P.x, P.y + h + scale * 0.55, P.z]} scale={o.tag ? [scale * 3.2, scale, 1] : [scale, scale, 1]} renderOrder={10}>
                 <spriteMaterial map={res.tags[i]!} transparent depthTest={false} toneMapped={false} />

@@ -38,7 +38,7 @@ if (!st0?.top || !st0?.horizon || !st0?.floor) throw new Error('episode.studio {
 }
 const tl: Timeline = {
   id: ep.id,
-  studio: st0, fps: ep.fps ?? 30, duration: 0, segments: [], simMaps: [], texts: [], choices: [], countdown: [], diagrams: [],
+  studio: st0, acts: ep.acts ?? [], fps: ep.fps ?? 30, duration: 0, segments: [], simMaps: [], texts: [], choices: [], countdown: [], diagrams: [],
   checks: [], coins: [], chips: [], sfx: [], puzzles: [],
 };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
