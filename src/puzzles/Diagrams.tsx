@@ -57,8 +57,10 @@ const EnergySplit: React.FC<{t: number; colors: Record<string, string>}> = ({t, 
           </g>
         );
       })}
-      <MoveIcon x={280} y={410} c="#22b462" />
-      <SpinIcon x={560} y={410} c="#ff8a3d" />
+      <MoveIcon x={190} y={410} c="#22b462" />
+      <text x={222} y={424} fontSize={40} fontFamily="Anton, Inter, sans-serif" fill="#22b462">MOVING</text>
+      <SpinIcon x={470} y={410} c="#ff8a3d" />
+      <text x={504} y={424} fontSize={40} fontFamily="Anton, Inter, sans-serif" fill="#ff8a3d">SPINNING</text>
     </svg>
   );
 };
@@ -110,13 +112,13 @@ const DominoEnergy: React.FC<{t: number; sim: SimData; palette: string[]}> = ({t
     <svg width={W} height={H}>
       <line x1={10} y1={H - 30} x2={W - 10} y2={H - 30} stroke="#cfd6de" strokeWidth={4} />
       {boxes.map((b, i) => {
-        const show = clamp((t - i * 0.18) / 0.25);
+        const show = clamp((t - 0.1 - i * 0.07) / 0.2);
         return <rect key={i} x={30 + (b.x - 30) * sx} y={H - 30 - b.h * show} width={b.w * sx} height={b.h * show} rx={2} fill={b.c} />;
       })}
       {(() => {
         const a = boxes[k];
         const b = boxes[k + 1];
-        const o = clamp((t - 2.6) / 0.4);
+        const o = clamp((t - 1.2) / 0.4);
         const x1 = 30 + (a.x - 30) * sx + (a.w * sx) / 2;
         const x2 = 30 + (b.x - 30) * sx + (b.w * sx) / 2;
         const y = H - 30 - b.h - 40;

@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type {ChoiceCue, Segment, SimData, SimMap, TextCue, Timeline} from '../../src/puzzles/types';
-import {countWords} from '../../src/puzzles/types';
+import {countWords, DIAGRAM_WORDS} from '../../src/puzzles/types';
 
 const [epPath, simDir, outPath] = process.argv.slice(2);
 if (!epPath || !simDir || !outPath) throw new Error('usage: timeline.ts <episode.json> <simDir> <out.json>');
@@ -16,10 +16,29 @@ const ep = JSON.parse(fs.readFileSync(epPath, 'utf8'));
 const sims: Record<string, SimData> = {};
 for (const pz of ep.puzzles) sims[pz.id] = JSON.parse(fs.readFileSync(path.join(simDir, `${pz.id}.json`), 'utf8'));
 
-const T = {question: 3.4, question2: 2.8, choices: 4.6, pause: 4.0, winner: 3.0, whyLine: 3.1, whyIntro: 0.8, score: 2.4, endLine: 2.3};
+const T = {question: 3.4, question2: 2.8, choices: 4.6, pause: 4.0, winner: 3.0, whyLine: 3.1, whyIntro: 0.3, score: 3.0, endLine: 2.3};
 const COLORS = ['#ff5a5f', '#2f80ed', '#ffb703'];
+// Coloured studio per episode (never plain white): every episode file must define one.
+const st0 = ep.studio;
+if (!st0?.top || !st0?.horizon || !st0?.floor) throw new Error('episode.studio {name, top, horizon, floor} is required');
+{
+  const hsl = (hex: string) => {
+    const n = parseInt(hex.slice(1), 16);
+    const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    const l = (mx + mn) / 2;
+    const s = mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1));
+    return {s, l};
+  };
+  for (const k of ['top', 'horizon', 'floor']) {
+    const {s, l} = hsl(st0[k]);
+    if (s < 0.2 || l > 0.9) throw new Error(`studio.${k} ${st0[k]} is too close to white/grey (saturation ${s.toFixed(2)}, lightness ${l.toFixed(2)})`);
+  }
+}
 const tl: Timeline = {
-  id: ep.id, fps: ep.fps ?? 30, duration: 0, segments: [], simMaps: [], texts: [], choices: [], countdown: [], diagrams: [],
+  id: ep.id,
+  studio: st0, fps: ep.fps ?? 30, duration: 0, segments: [], simMaps: [], texts: [], choices: [], countdown: [], diagrams: [],
   checks: [], coins: [], chips: [], sfx: [], puzzles: [],
 };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -116,7 +135,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   text(ys.from + 0.1, ys.to, 'whyHead', 'WHY?');
   pz.why.forEach((line: string, k: number) => {
     const a = ys.from + T.whyIntro + k * T.whyLine;
-    text(a, a + T.whyLine - 0.05, 'why', line);
+    text(a, k === pz.why.length - 1 ? ys.to : a + T.whyLine, 'why', line);
     tl.sfx.push({t: a, type: 'pop', gain: 0.6});
   });
   tl.diagrams.push({from: ys.from, to: ys.to, puzzle: pz.id, type: pz.diagram});
@@ -158,11 +177,16 @@ for (let f = 0; f < tl.duration * tl.fps; f++) {
   const ch = tl.choices.filter((x) => vt >= x.from && vt < x.to);
   const chips = tl.chips.filter((x) => vt >= x.from && vt < x.to);
   const cd = tl.countdown.filter((x) => vt >= x.t && vt < x.t + 0.95);
-  const dg = tl.diagrams.filter((x) => vt >= x.from && vt < x.to && x.type === 'domino-energy');
+  const dg = tl.diagrams.filter((x) => vt >= x.from && vt < x.to);
   // choices are hidden while WHY/score show; the tag hides once choices appear
   const words =
-    txt.reduce((s, x) => s + countWords(x.text), 0) + ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.length;
+    txt.reduce((s, x) => s + countWords(x.text), 0) + ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.reduce((s, d) => s + (DIAGRAM_WORDS[d.type] ?? 0), 0);
   if (words > worst.words) worst = {vt, words, what: [...txt.map((x) => x.text), ...ch.map((c) => c.items.map((i) => `${i.key} ${i.label}`).join(' | ')), ...chips.map((c) => c.text)].join(' / ')};
+}
+// every puzzle must end with "+1 IF YOU GOT IT"
+for (const p of tl.puzzles) {
+  const sc = tl.segments.find((s) => s.kind === 'score' && s.puzzle === p.id);
+  if (!sc || !tl.texts.some((x) => x.kind === 'score' && x.from >= sc.from && x.from < sc.to)) throw new Error(`puzzle ${p.id} has no +1 score card`);
 }
 fs.mkdirSync(path.dirname(outPath), {recursive: true});
 fs.writeFileSync(outPath, JSON.stringify(tl, null, 1));

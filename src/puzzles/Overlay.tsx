@@ -46,8 +46,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
 
       {/* WHY panel backdrop + diagram */}
       {whyOn && dia && (
-        <div style={{position: 'absolute', right: 40, top: 100, width: 900, height: 880, background: 'rgba(255,255,255,0.93)', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
-          <div style={{position: 'absolute', left: 60, top: 400}}>
+        <div style={{position: 'absolute', right: 40, top: 100, width: 900, height: 880, background: '#ffffff', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
+          <div style={{position: 'absolute', left: 60, top: 360}}>
             <Diagram type={dia.type} t={vt - dia.from} sim={sims[dia.puzzle]} colors={tl.puzzles.find((p) => p.id === dia.puzzle)!.colors} palette={DOMINO_COLORS} />
           </div>
         </div>
@@ -59,8 +59,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'hook':
             return (
               <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: 90, opacity: o}}>
-                <div style={{fontFamily: DISPLAY, fontSize: 124, color: '#fff', textAlign: 'center', maxWidth: 1600, lineHeight: 1.04, transform: `scale(${0.85 + 0.15 * s})`, textShadow: '0 6px 0 #14213d, 0 0 30px rgba(20,33,61,.45)', WebkitTextStroke: '3px #14213d'}}>
-                  {t.text}
+                <div style={{background: 'rgba(14,20,36,0.9)', borderRadius: 30, padding: '20px 56px', boxShadow: '0 14px 50px rgba(0,0,0,.35)', transform: `scale(${0.85 + 0.15 * s})`, maxWidth: 1650}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: 118, color: '#fff', textAlign: 'center', lineHeight: 1.04}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
             );
@@ -126,20 +126,20 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
             );
           case 'why':
             return (
-              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: o, transform: `translateY(${(1 - s) * 30}px)`}}>
+              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: tl.texts.some((x) => x.kind === 'why' && Math.abs(x.to - t.from) < 0.01) ? (t.to >= (dia?.to ?? 0) - 0.01 ? Math.min(1, o / Math.max(Math.min(1, s * 1.6), 1e-3)) : 1) : t.to >= (dia?.to ?? 0) - 0.01 ? o : Math.min(1, s * 1.6), transform: `translateY(${(1 - s) * 30}px)`}}>
                 <div style={{fontFamily: DISPLAY, fontSize: 72, lineHeight: 1.05, color: INK}}>{t.text}</div>
               </div>
             );
           case 'score':
             return (
-              <div key={i} style={{position: 'absolute', left: 0, right: 0, bottom: 70, display: 'flex', justifyContent: 'center', opacity: o}}>
-                <div style={{display: 'flex', alignItems: 'center', gap: 10, background: INK, color: YEL, borderRadius: 30, padding: '4px 40px 4px 10px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`}}>
-                  <div style={{width: 130, height: 130}}>
+              <div key={i} style={{position: 'absolute', left: 0, right: 0, bottom: 110, display: 'flex', justifyContent: 'center', opacity: o}}>
+                <div style={{display: 'flex', alignItems: 'center', gap: 14, background: INK, color: YEL, borderRadius: 36, padding: '10px 56px 10px 16px', boxShadow: card, transform: `scale(${0.7 + 0.3 * s})`}}>
+                  <div style={{width: 170, height: 170}}>
                     <Sequence from={f(t.from)} layout="none">
                       <Lottie animationData={coin as unknown as LottieAnimationData} loop={false} />
                     </Sequence>
                   </div>
-                  <span style={{fontFamily: DISPLAY, fontSize: 88}}>{t.text}</span>
+                  <span style={{fontFamily: DISPLAY, fontSize: 120}}>{t.text}</span>
                 </div>
               </div>
             );

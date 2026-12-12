@@ -35,17 +35,17 @@ const CameraRig: React.FC<{cam: Cam}> = ({cam}) => {
   return null;
 };
 
-const Backdrop: React.FC = () => {
+const Backdrop: React.FC<{top: string; horizon: string}> = ({top, horizon}) => {
   const mat = useMemo(
     () =>
       new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
-        uniforms: {top: {value: new THREE.Color('#dfe6ee')}, mid: {value: new THREE.Color('#f4f6f9')}},
+        uniforms: {top: {value: new THREE.Color(top)}, mid: {value: new THREE.Color(horizon)}},
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
         fragmentShader: 'uniform vec3 top; uniform vec3 mid; varying vec3 vP; void main(){ float h = clamp(vP.y*1.4,0.0,1.0); gl_FragColor = vec4(mix(mid, top, h),1.0); }',
       }),
-    [],
+    [top, horizon],
   );
   return (
     <mesh material={mat}>
@@ -124,15 +124,15 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
     sim.sim === 'roll-race' ? [[0, 0.3, 3.3], 5] : sim.sim === 'track-race' ? [[0, 0.8, 2.2], 4] : [[5.5, 0.5, 0], 8];
 
   return (
-    <AbsoluteFill style={{background: '#f4f6f9'}}>
+    <AbsoluteFill style={{background: ep.tl.studio.horizon}}>
       <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.0}}>
         <CameraRig cam={cam} />
-        <Backdrop />
-        <fog attach="fog" args={['#f1f3f7', 18, 90]} />
+        <Backdrop top={ep.tl.studio.top} horizon={ep.tl.studio.horizon} />
+        <fog attach="fog" args={[ep.tl.studio.horizon, 14, 70]} />
         <Lights c={light[0]} s={light[1]} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]} receiveShadow>
           <planeGeometry args={[300, 300]} />
-          <meshStandardMaterial color="#f3f5f8" roughness={0.9} />
+          <meshStandardMaterial color={ep.tl.studio.floor} roughness={0.9} />
         </mesh>
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges} />}

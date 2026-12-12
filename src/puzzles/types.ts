@@ -44,8 +44,16 @@ export interface ChoiceCue {
   compactAt: number; // cards shrink to letter badges from here
 }
 
+export interface Studio {
+  name: string;
+  top: string; // backdrop colour high up
+  horizon: string; // backdrop colour at the horizon (also the fog colour)
+  floor: string;
+}
+
 export interface Timeline {
   id: string;
+  studio: Studio;
   fps: number;
   duration: number;
   segments: Segment[];
@@ -72,5 +80,8 @@ export interface SimData {
   events: {t: number; type: string; key?: string; index?: number; size?: number; pos?: [number, number, number]; place?: number}[];
   palette?: string[];
 }
+
+// Words drawn inside each WHY diagram (counted in the 8-word limit).
+export const DIAGRAM_WORDS: Record<string, number> = {'energy-split': 2, 'track-profiles': 0, 'domino-energy': 1};
 
 export const countWords = (s: string) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}?!#×+]/u.test(w)).length;
