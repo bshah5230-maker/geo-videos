@@ -165,6 +165,13 @@ if (phase === 'final') {
     }
     add('Structure', 'Hook text gives away no answer', !leaks.length, leaks.join(', ') || 'clean');
   }
+  // a set-up that builds during the question must stop before the deciding moment
+  const qsBad = ep.puzzles.filter((pz) => pz.questionSim).filter((pz) => {
+    const sm = simOf(pz.id);
+    const lastEv = sm ? Math.max(...sm.events.map((e) => e.t)) : 0;
+    return !(pz.questionSim[1] < lastEv - 0.2);
+  }).map((pz) => pz.id);
+  add('Structure', 'Set-up shown during the question stops before the outcome', !qsBad.length, qsBad.join(', ') || `${ep.puzzles.filter((pz) => pz.questionSim).length} build-up(s) ok`);
   // SIZE: the moving objects must read on a phone, not just the grid wall behind them
   const small = [];
   for (const pz of ep.puzzles) {

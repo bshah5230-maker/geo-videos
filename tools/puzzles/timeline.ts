@@ -88,7 +88,11 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   const chipStart = t;
   // QUESTION (one or two lines)
   const qs = seg('question', T.question + (pz.question.length > 1 ? T.question2 : 0) + T.setup, pz.id, n);
-  simStatic(qs, pz.id, 0);
+  // questionSim [a, b]: the set-up builds itself during the question (e.g. blocks stacked one by
+  // one), stopping at b — before anything that decides the answer happens
+  const q0: number = pz.questionSim?.[1] ?? 0;
+  if (pz.questionSim) tl.simMaps.push({from: qs.from, to: qs.to, puzzle: pz.id, pts: [[qs.from, pz.questionSim[0]], [qs.from + 0.3, pz.questionSim[0]], [qs.to - 0.3, q0], [qs.to, q0]]});
+  else simStatic(qs, pz.id, 0);
   text(qs.from + 0.1, qs.to, 'tag', pz.tag);
   if (pz.question.length === 1) text(qs.from + 0.35, qs.to - 0.05, 'question', pz.question[0]);
   else {
@@ -99,11 +103,11 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   tl.sfx.push({t: qs.from + 0.3, type: 'whoosh'});
   // CHOICES
   const cs = seg('choices', T.choices, pz.id, n);
-  simStatic(cs, pz.id, 0);
+  simStatic(cs, pz.id, q0);
   pz.choices.forEach((_: unknown, k: number) => tl.sfx.push({t: cs.from + 0.35 + k * 0.55, type: 'pop'}));
   // PAUSE + 3-2-1
   const ps = seg('pause', T.pause, pz.id, n);
-  simStatic(ps, pz.id, 0);
+  simStatic(ps, pz.id, q0);
   text(ps.from + 0.1, ps.to - 0.1, 'pause', 'PAUSE AND PICK!');
   tl.sfx.push({t: ps.from + 0.1, type: 'pop', gain: 0.8});
   [3, 2, 1].forEach((k, j) => {
@@ -112,9 +116,9 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   });
   // REVEAL (slow-mo, warp segments)
   const pts: [number, number][] = [];
-  let st = 0;
+  let st = q0;
   let vt = t;
-  pts.push([r3(vt), 0]);
+  pts.push([r3(vt), q0]);
   for (const w of pz.reveal) {
     vt += (w.to - st) / w.speed;
     st = w.to;
