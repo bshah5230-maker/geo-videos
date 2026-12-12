@@ -1,0 +1,273 @@
+// One renderer for every "generic" sim: bodies posed from recorded frames, set pieces, tracks,
+// a metre-grid wall, height marks, ghost trails (multi-exposure) and a blueprint draw-on mode.
+import React, {useMemo} from 'react';
+import * as THREE from 'three';
+import type {SimData} from './types';
+import {badgeTex, canvasTex, poseAt} from './data';
+
+type Obj = {key: string; shape: 'sphere' | 'box' | 'compound'; size?: number[]; color: string; look?: string; tag?: string; trail?: boolean; parts?: {shape: string; size: number[]; pos: number[]; color: string}[]};
+type Static = {shape: string; size: number[]; pos: number[]; rot?: number[]; color?: string; material?: string; visualOnly?: boolean; glow?: boolean; hideAfter?: number};
+type Track = {key: string; color: string; z: number; half: number; pts: [number, number][]};
+type G = {objects: Obj[]; statics?: Static[]; tracks?: Track[]; grid?: {pos: number[]; w: number; h: number}; marks?: {y: number; label: string}[]};
+
+const P = new THREE.Vector3();
+const Q = new THREE.Quaternion();
+
+// ---------------------------------------------------------------- textures
+const gridTex = (w: number, h: number) =>
+  canvasTex(Math.round(w * 200), Math.round(h * 200), (g) => {
+    const W = g.canvas.width;
+    const H = g.canvas.height;
+    g.fillStyle = 'rgba(255,255,255,0.0)';
+    g.clearRect(0, 0, W, H);
+    for (let i = 0; i <= w * 10; i++) {
+      const x = (i / (w * 10)) * W;
+      g.strokeStyle = i % 10 === 0 ? 'rgba(255,255,255,0.55)' : i % 5 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)';
+      g.lineWidth = i % 10 === 0 ? 4 : 2;
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, H);
+      g.stroke();
+    }
+    for (let j = 0; j <= h * 10; j++) {
+      const y = H - (j / (h * 10)) * H;
+      g.strokeStyle = j % 10 === 0 ? 'rgba(255,255,255,0.55)' : j % 5 === 0 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.12)';
+      g.lineWidth = j % 10 === 0 ? 4 : 2;
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(W, y);
+      g.stroke();
+      if (j % 10 === 0 && j > 0) {
+        g.fillStyle = 'rgba(255,255,255,0.75)';
+        g.font = 'bold 44px "DejaVu Sans", Arial, sans-serif';
+        g.fillText(`${j / 10} m`, 14, y - 12);
+      }
+    }
+  });
+
+const labelTex = (text: string, bg: string, fg = '#ffffff') =>
+  canvasTex(512, 160, (g) => {
+    g.font = 'bold 84px "DejaVu Sans", Arial, sans-serif';
+    const tw = g.measureText(text).width;
+    const w = Math.min(500, tw + 70);
+    g.fillStyle = bg;
+    const x = (512 - w) / 2;
+    g.beginPath();
+    g.roundRect(x, 20, w, 120, 60);
+    g.fill();
+    g.fillStyle = fg;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 256, 84);
+  });
+
+const ballTex = (look: string | undefined, color: string, letter: string) =>
+  canvasTex(1024, 512, (g) => {
+    if (look === 'basketball') {
+      g.fillStyle = '#e8772e';
+      g.fillRect(0, 0, 1024, 512);
+      g.strokeStyle = '#2b1a10';
+      g.lineWidth = 12;
+      for (const x of [0, 256, 512, 768]) {
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x, 512);
+        g.stroke();
+      }
+      g.beginPath();
+      g.moveTo(0, 256);
+      g.lineTo(1024, 256);
+      g.stroke();
+      return;
+    }
+    if (look === 'tennis') {
+      g.fillStyle = '#d7f04a';
+      g.fillRect(0, 0, 1024, 512);
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 18;
+      g.beginPath();
+      for (let x = 0; x <= 1024; x += 8) g.lineTo(x, 256 + Math.sin((x / 1024) * Math.PI * 4) * 120);
+      g.stroke();
+      return;
+    }
+    const base = new THREE.Color(color);
+    g.fillStyle = color;
+    g.fillRect(0, 0, 1024, 512);
+    g.fillStyle = '#' + base.clone().lerp(new THREE.Color('#ffffff'), 0.5).getHexString();
+    g.fillRect(512, 0, 512, 512);
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 238, 1024, 36);
+    if (letter.length === 1) {
+      g.font = 'bold 170px "DejaVu Sans", Arial, sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(letter, 256, 150);
+    }
+  });
+
+const material = (o: {look?: string; color: string}, map?: THREE.Texture) => {
+  switch (o.look) {
+    case 'steel':
+      return new THREE.MeshStandardMaterial({color: '#c9d1dc', metalness: 0.9, roughness: 0.22});
+    case 'foam':
+      return new THREE.MeshStandardMaterial({color: '#fff3c4', roughness: 0.95});
+    case 'glossy':
+      return new THREE.MeshPhysicalMaterial({color: o.color, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1, map});
+    case 'board':
+      return new THREE.MeshStandardMaterial({color: o.color, roughness: 0.6});
+    default:
+      return new THREE.MeshStandardMaterial({color: map ? '#ffffff' : o.color, roughness: 0.4, map});
+  }
+};
+
+// Solid mesh that can fade into a white "blueprint" outline (intro draw-on)
+const Solid: React.FC<{geo: THREE.BufferGeometry; mat: THREE.Material; bp: number; position?: THREE.Vector3 | number[]; quaternion?: THREE.Quaternion; rotation?: number[]; ghost?: number}> = ({geo, mat, bp, position, quaternion, rotation, ghost}) => {
+  const edges = useMemo(() => new THREE.EdgesGeometry(geo, 20), [geo]);
+  const m = useMemo(() => {
+    if (bp <= 0 && ghost === undefined) return mat;
+    const c = (mat as THREE.MeshStandardMaterial).clone();
+    const base = mat.transparent ? mat.opacity : 1; // glass stays glass while fading
+    c.transparent = true;
+    c.opacity = base * (ghost ?? 1) * (1 - bp);
+    c.depthWrite = ghost === undefined && bp < 0.5;
+    return c;
+  }, [mat, bp, ghost]);
+  return (
+    <group position={position as THREE.Vector3} quaternion={quaternion} rotation={rotation as unknown as THREE.Euler}>
+      {(1 - bp) * (ghost ?? 1) > 0.01 && <mesh geometry={geo} material={m} castShadow={ghost === undefined} receiveShadow={ghost === undefined} />}
+      {bp > 0.01 && (
+        <lineSegments geometry={edges}>
+          <lineBasicMaterial color="#cfe8ff" transparent opacity={bp} />
+        </lineSegments>
+      )}
+    </group>
+  );
+};
+
+export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean}> = ({sim, st, bp, trails, badges}) => {
+  const g = sim as unknown as G;
+  const res = useMemo(() => {
+    const objs = g.objects.map((o) => {
+      if (o.shape === 'sphere') {
+        const tex = o.look === 'steel' || o.look === 'foam' ? undefined : ballTex(o.look, o.color, o.key);
+        return {geo: new THREE.SphereGeometry(o.size![0], 48, 32), mat: material(o, tex), parts: null};
+      }
+      if (o.shape === 'box') return {geo: new THREE.BoxGeometry(...(o.size as [number, number, number])), mat: material(o), parts: null};
+      return {
+        geo: null,
+        mat: null,
+        parts: (o.parts ?? []).map((p) => ({geo: new THREE.BoxGeometry(...(p.size as [number, number, number])), mat: new THREE.MeshStandardMaterial({color: p.color, roughness: 0.45}), pos: new THREE.Vector3(...(p.pos as [number, number, number]))})),
+      };
+    });
+    const statics = (g.statics ?? []).map((s) => {
+      let geo: THREE.BufferGeometry;
+      if (s.shape === 'box') geo = new THREE.BoxGeometry(...(s.size as [number, number, number]));
+      else if (s.shape === 'cylinder') geo = new THREE.CylinderGeometry(s.size[0], s.size[0], s.size[1], 40);
+      else if (s.shape === 'tube') geo = new THREE.CylinderGeometry(s.size[0], s.size[0], s.size[1], 48, 1, true);
+      else geo = new THREE.SphereGeometry(s.size[0], 96, 48, 0, Math.PI * 2, 0, Math.PI / 2); // hemisphere
+      let mat: THREE.Material;
+      if (s.material === 'glass') mat = new THREE.MeshPhysicalMaterial({color: '#dff3ff', transparent: true, opacity: 0.16, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false});
+      else if (s.material === 'ice') mat = new THREE.MeshPhysicalMaterial({color: s.color, roughness: 0.08, clearcoat: 1, transmission: 0.25, thickness: 0.5, transparent: true, opacity: 0.92});
+      else if (s.glow) mat = new THREE.MeshBasicMaterial({color: s.color, toneMapped: false});
+      else mat = new THREE.MeshStandardMaterial({color: s.color ?? '#ffffff', roughness: 0.55});
+      return {s, geo, mat};
+    });
+    const tracks = (g.tracks ?? []).map((tr) => {
+      const n = tr.pts.length;
+      const pos: number[] = [];
+      const idx: number[] = [];
+      tr.pts.forEach(([x, y]) => pos.push(x, y, tr.z - tr.half, x, y, tr.z + tr.half));
+      for (let k = 0; k < n - 1; k++) idx.push(2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 1, 2 * k + 3, 2 * k + 2);
+      const top = new THREE.BufferGeometry();
+      top.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      top.setIndex(idx);
+      top.computeVertexNormals();
+      const rails = [-1, 1].map((sz) => {
+        const curve = new THREE.CatmullRomCurve3(tr.pts.map(([x, y], k) => {
+          // rail sits a little "above" the surface along its normal
+          const a = tr.pts[Math.max(0, k - 1)];
+          const b = tr.pts[Math.min(n - 1, k + 1)];
+          const tx = b[0] - a[0];
+          const ty = b[1] - a[1];
+          const l = Math.hypot(tx, ty) || 1;
+          return new THREE.Vector3(x - (ty / l) * 0.02, y + (tx / l) * 0.02, tr.z + sz * tr.half);
+        }));
+        return new THREE.TubeGeometry(curve, n * 2, 0.008, 6, false);
+      });
+      return {tr, top, rails};
+    });
+    const grid = g.grid ? {tex: gridTex(g.grid.w, g.grid.h), ...g.grid} : null;
+    const tags = g.objects.map((o) => (o.tag ? labelTex(o.tag, '#14213d') : o.key.length === 1 ? badgeTex(o.key, o.color) : null));
+    const markTex = (g.marks ?? []).map((m) => labelTex(m.label, 'rgba(255,255,255,0.9)', '#14213d'));
+    return {objs, statics, tracks, grid, tags, markTex};
+  }, [g]);
+
+  const ghosts = trails ? [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4] : [];
+  const drawBody = (i: number, t: number, ghost?: number, key = '') => {
+    poseAt(sim, i, Math.max(0, t), P, Q);
+    const r = res.objs[i];
+    const pos = P.clone();
+    const q = Q.clone();
+    if (r.parts)
+      return (
+        <group key={`b${i}${key}`} position={pos} quaternion={q}>
+          {r.parts.map((p, k) => (
+            <Solid key={k} geo={p.geo} mat={p.mat} bp={bp} position={p.pos} ghost={ghost} />
+          ))}
+        </group>
+      );
+    return <Solid key={`b${i}${key}`} geo={r.geo!} mat={r.mat!} bp={bp} position={pos} quaternion={q} ghost={ghost} />;
+  };
+
+  return (
+    <group>
+      {res.grid && (
+        <mesh position={[res.grid.pos[0], res.grid.pos[1] + res.grid.h / 2, res.grid.pos[2]]}>
+          <planeGeometry args={[res.grid.w, res.grid.h]} />
+          <meshBasicMaterial map={res.grid.tex} transparent opacity={0.9 * (1 - bp * 0.4)} toneMapped={false} depthWrite={false} />
+        </mesh>
+      )}
+      {res.statics.map(({s, geo, mat}, k) =>
+        s.hideAfter !== undefined && st > s.hideAfter ? null : (
+          <Solid key={`s${k}`} geo={geo} mat={mat} bp={bp} position={s.pos} rotation={s.rot} />
+        ),
+      )}
+      {res.tracks.map(({tr, top, rails}, k) => (
+        <group key={`t${k}`}>
+          <Solid geo={top} mat={new THREE.MeshStandardMaterial({color: '#f4f1ff', roughness: 0.5, side: THREE.DoubleSide})} bp={bp} />
+          {rails.map((r, j) => (
+            <Solid key={j} geo={r} mat={new THREE.MeshStandardMaterial({color: tr.color, roughness: 0.4})} bp={bp} />
+          ))}
+        </group>
+      ))}
+      {(g.marks ?? []).map((m, k) => (
+        <group key={`m${k}`}>
+          <mesh position={[res.grid ? res.grid.pos[0] : 0, m.y, (res.grid?.pos[2] ?? -0.5) + 0.01]}>
+            <planeGeometry args={[res.grid?.w ?? 3, 0.012]} />
+            <meshBasicMaterial color="#ffd23f" toneMapped={false} />
+          </mesh>
+          <sprite position={[(res.grid ? res.grid.pos[0] - res.grid.w / 2 : -1.5) + 0.35, m.y + 0.07, (res.grid?.pos[2] ?? -0.5) + 0.02]} scale={[0.5, 0.16, 1]}>
+            <spriteMaterial map={res.markTex[k]} transparent toneMapped={false} />
+          </sprite>
+        </group>
+      ))}
+      {g.objects.map((o, i) => (
+        <group key={`o${i}`}>
+          {drawBody(i, st)}
+          {o.trail && ghosts.map((d, k) => drawBody(i, st - d, 0.32 * (1 - k / ghosts.length), `g${k}`))}
+          {badges && res.tags[i] && o.shape !== 'compound' && o.key !== 'BOARD' && (() => {
+            poseAt(sim, i, st, P, Q);
+            const sz = o.size ?? [0.1];
+            const h = o.shape === 'sphere' ? sz[0] : (sz[1] ?? 0.1) / 2;
+            const scale = Math.max(o.tag ? 0.2 : 0.09, Math.min(0.55, sz[0] * 2.6));
+            return (
+              <sprite position={[P.x, P.y + h + scale * 0.55, P.z]} scale={o.tag ? [scale * 3.2, scale, 1] : [scale, scale, 1]} renderOrder={10}>
+                <spriteMaterial map={res.tags[i]!} transparent depthTest={false} toneMapped={false} />
+              </sprite>
+            );
+          })()}
+        </group>
+      ))}
+    </group>
+  );
+};

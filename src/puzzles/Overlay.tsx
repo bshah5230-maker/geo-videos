@@ -118,6 +118,45 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                 </div>
               </div>
             );
+          case 'promise':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
+                <div style={{background: 'rgba(14,20,36,0.88)', borderRadius: 30, padding: '20px 60px', transform: `scale(${0.85 + 0.15 * s})`, boxShadow: card}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: 112, color: t.text.includes('HARDEST') ? YEL : '#fff', textAlign: 'center'}}>{t.text}</div>
+                </div>
+              </AbsoluteFill>
+            );
+          case 'halfway':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
+                <div style={{background: 'rgba(14,20,36,0.92)', borderRadius: 30, padding: '24px 64px', transform: `scale(${0.8 + 0.2 * s})`, border: `6px solid ${YEL}`}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: 104, color: '#fff', textAlign: 'center'}}>{t.text}</div>
+                </div>
+              </AbsoluteFill>
+            );
+          case 'scorecard':
+          case 'comment':
+          case 'tease':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
+                <div style={{background: t.kind === 'comment' ? '#fff' : 'rgba(14,20,36,0.92)', color: t.kind === 'comment' ? INK : t.kind === 'tease' ? YEL : '#fff', borderRadius: 34, padding: '24px 64px', transform: `scale(${0.8 + 0.2 * s})`, boxShadow: card, maxWidth: 1700}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'scorecard' ? 140 : 112, textAlign: 'center', lineHeight: 1.05}}>{t.text}</div>
+                </div>
+              </AbsoluteFill>
+            );
+          case 'why-real':
+            return (
+              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: Math.min(1, s * 1.6) * (t.to >= (dia?.to ?? 0) - 0.01 ? o / Math.max(Math.min(1, s * 1.6), 1e-3) : 1), transform: `translateY(${(1 - s) * 30}px)`, display: 'flex', alignItems: 'center', gap: 22}}>
+                <svg width={86} height={86} viewBox="0 0 86 86" style={{flex: 'none'}}>
+                  <circle cx={43} cy={43} r={38} fill="#22b462" />
+                  <ellipse cx={43} cy={43} rx={16} ry={38} fill="none" stroke="#fff" strokeWidth={5} />
+                  <line x1={5} x2={81} y1={43} y2={43} stroke="#fff" strokeWidth={5} />
+                  <line x1={12} x2={74} y1={24} y2={24} stroke="#fff" strokeWidth={4} />
+                  <line x1={12} x2={74} y1={62} y2={62} stroke="#fff" strokeWidth={4} />
+                </svg>
+                <div style={{fontFamily: DISPLAY, fontSize: 68, lineHeight: 1.05, color: '#168a4a'}}>{t.text}</div>
+              </div>
+            );
           case 'whyHead':
             return (
               <div key={i} style={{position: 'absolute', right: 70, top: 120, width: 840, opacity: o}}>
@@ -126,7 +165,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
             );
           case 'why':
             return (
-              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: tl.texts.some((x) => x.kind === 'why' && Math.abs(x.to - t.from) < 0.01) ? (t.to >= (dia?.to ?? 0) - 0.01 ? Math.min(1, o / Math.max(Math.min(1, s * 1.6), 1e-3)) : 1) : t.to >= (dia?.to ?? 0) - 0.01 ? o : Math.min(1, s * 1.6), transform: `translateY(${(1 - s) * 30}px)`}}>
+              <div key={i} style={{position: 'absolute', right: 70, top: 230, width: 840, opacity: tl.texts.some((x) => (x.kind === 'why' || x.kind === 'why-real') && Math.abs(x.to - t.from) < 0.01) ? (t.to >= (dia?.to ?? 0) - 0.01 ? Math.min(1, o / Math.max(Math.min(1, s * 1.6), 1e-3)) : 1) : t.to >= (dia?.to ?? 0) - 0.01 ? o : Math.min(1, s * 1.6), transform: `translateY(${(1 - s) * 30}px)`}}>
                 <div style={{fontFamily: DISPLAY, fontSize: 72, lineHeight: 1.05, color: INK}}>{t.text}</div>
               </div>
             );

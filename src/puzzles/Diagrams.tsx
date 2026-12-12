@@ -95,6 +95,7 @@ const TrackProfiles: React.FC<{t: number; sim: SimData; colors: Record<string, s
 };
 
 // 3. Domino sizes to scale, appearing one by one; energy jumps ×5 at every step
+/* eslint-disable @typescript-eslint/no-explicit-any */
 const DominoEnergy: React.FC<{t: number; sim: SimData; palette: string[]}> = ({t, sim, palette}) => {
   const dims = (sim.geometry as {dims: {h: number; t: number}[]}).dims;
   const maxH = dims[dims.length - 1].h;
@@ -136,6 +137,167 @@ const DominoEnergy: React.FC<{t: number; sim: SimData; palette: string[]}> = ({t
   );
 };
 
+
+// ---------------------------------------------------------------- generic diagrams (data from the sim)
+type DiagData = Record<string, any>;
+const posAt = (sim: SimData, i: number, st: number) => {
+  const f = Math.max(0, Math.min(sim.frames - 1, Math.round(st * sim.hz)));
+  const a = sim.bodies[i];
+  return {x: a[f * 7], y: a[f * 7 + 1], qz: a[f * 7 + 5], qw: a[f * 7 + 6]};
+};
+
+// Strobe photo: positions at equal time steps, so spacing shows the speed (and equal heights = equal fall)
+const Strobe: React.FC<{t: number; sim: SimData; d: DiagData}> = ({t, sim, d}) => {
+  const times: number[] = [];
+  for (let s = d.from; s <= d.to + 1e-9; s += d.step) times.push(s);
+  const pts = d.bodies.map((b: number) => times.map((s) => posAt(sim, b, s)));
+  const tips = d.tipOf ? times.map((s) => {
+    const p = posAt(sim, d.tipOf.body, s);
+    const ang = 2 * Math.atan2(p.qz, p.qw);
+    return {x: d.tipOf.L * Math.cos(ang), y: d.tipOf.baseY + d.tipOf.L * Math.sin(ang)};
+  }) : [];
+  const all = [...pts.flat(), ...tips];
+  const xs = all.map((p: {x: number}) => p.x);
+  const ys = all.map((p: {y: number}) => p.y);
+  const x0 = Math.min(...xs) - 0.1;
+  const x1 = Math.max(...xs) + 0.1;
+  const y0 = Math.min(d.ground ?? 0, ...ys) - 0.05;
+  const y1 = Math.max(...ys) + 0.1;
+  const k = Math.min((W - 80) / (x1 - x0 || 1), (H - 60) / (y1 - y0 || 1));
+  const sx = (x: number) => 40 + (x - x0) * k + ((W - 80) - (x1 - x0) * k) / 2;
+  const sy = (y: number) => H - 30 - (y - y0) * k;
+  const shown = Math.floor(clamp(t / 2.2) * times.length);
+  const cols = ['#ffd23f', '#2ec4b6', '#ff6b6b'];
+  return (
+    <svg width={W} height={H}>
+      <line x1={20} x2={W - 20} y1={sy(d.ground ?? 0)} y2={sy(d.ground ?? 0)} stroke="#c9cfe0" strokeWidth={4} />
+      {d.guides && times.slice(0, shown).map((s, i) => <line key={`g${i}`} x1={20} x2={W - 20} y1={sy(pts[0][i].y)} y2={sy(pts[0][i].y)} stroke="#e4e7f0" strokeWidth={2} strokeDasharray="6 8" />)}
+      {tips.slice(0, shown).map((p, i) => <circle key={`t${i}`} cx={sx(p.x)} cy={sy(p.y)} r={7} fill="#ff3c78" opacity={0.85} />)}
+      {pts.map((arr: {x: number; y: number}[], b: number) => arr.slice(0, shown).map((p, i) => <circle key={`${b}-${i}`} cx={sx(p.x)} cy={sy(p.y)} r={13} fill={cols[b % cols.length]} stroke={INK} strokeWidth={2} opacity={0.35 + 0.65 * (i + 1) / Math.max(1, shown)} />))}
+    </svg>
+  );
+};
+
+const Bars: React.FC<{t: number; d: DiagData}> = ({t, d}) => {
+  const max = Math.max(...d.bars.map((b: {value: number}) => b.value), d.line ?? 0) * 1.15;
+  const bw = Math.min(170, (W - 120) / d.bars.length - 40);
+  const sy = (v: number) => H - 50 - (v / max) * (H - 90);
+  return (
+    <svg width={W} height={H}>
+      <line x1={30} x2={W - 30} y1={H - 50} y2={H - 50} stroke="#c9cfe0" strokeWidth={4} />
+      {d.bars.map((b: {label: string; value: number; color: string}, i: number) => {
+        const g = clamp((t - 0.2 - i * 0.35) / 0.8);
+        const x = 80 + i * (bw + 50);
+        return (
+          <g key={i}>
+            <rect x={x} y={sy(b.value * g)} width={bw} height={H - 50 - sy(b.value * g)} rx={12} fill={b.color} stroke={INK} strokeWidth={3} />
+            {b.label && <text x={x + bw / 2} y={H - 14} textAnchor="middle" fontSize={34} fontFamily="Anton, Inter, sans-serif" fill={INK}>{b.label}</text>}
+          </g>
+        );
+      })}
+      {d.ref !== undefined && <line x1={40} x2={W - 40} y1={sy(d.ref)} y2={sy(d.ref)} stroke={INK} strokeWidth={4} strokeDasharray="10 8" opacity={clamp((t - 0.3) / 0.4)} />}
+      {d.line !== undefined && (
+        <g opacity={clamp((t - 1.2) / 0.4)}>
+          <line x1={40} x2={W - 40} y1={sy(d.line)} y2={sy(d.line)} stroke="#ff3c78" strokeWidth={6} strokeDasharray="14 10" />
+          <path d={`M${W - 70} ${sy(d.line) - 4} v-46 l34 12 l-34 12`} fill="#ff3c78" stroke="#ff3c78" strokeWidth={4} />
+        </g>
+      )}
+    </svg>
+  );
+};
+
+// Block on a slope: the weight line passing the downhill corner = tipping
+const TipSlide: React.FC<{t: number; d: DiagData}> = ({t, d}) => {
+  const deg = Math.min(d.tipDeg[0] + 4, (t / 2.4) * (d.tipDeg[0] + 4));
+  const a = (deg * Math.PI) / 180;
+  const ox = 120;
+  const oy = H - 60;
+  const s = 900;
+  const b = d.blocks[0];
+  const bw = b.w * s;
+  const bh = b.h * s;
+  const along = 300;
+  const cx = ox + along * Math.cos(a);
+  const cy = oy - along * Math.sin(a);
+  const corner = {x: cx, y: cy};
+  const comLocal = {x: bw / 2, y: bh / 2};
+  const com = {x: corner.x + comLocal.x * Math.cos(a) - comLocal.y * Math.sin(a), y: corner.y - comLocal.x * Math.sin(a) - comLocal.y * Math.cos(a)};
+  const tipping = com.x < corner.x;
+  return (
+    <svg width={W} height={H}>
+      <line x1={ox} y1={oy} x2={ox + 640 * Math.cos(a)} y2={oy - 640 * Math.sin(a)} stroke="#b9b2ff" strokeWidth={14} strokeLinecap="round" />
+      <g transform={`translate(${corner.x},${corner.y}) rotate(${-deg})`}>
+        <rect x={0} y={-bh} width={bw} height={bh} fill={b.color} stroke={INK} strokeWidth={4} />
+      </g>
+      <circle cx={com.x} cy={com.y} r={11} fill={INK} />
+      <line x1={com.x} y1={com.y} x2={com.x} y2={oy + 20} stroke={tipping ? '#ff3c78' : INK} strokeWidth={5} strokeDasharray="10 8" />
+      <circle cx={corner.x} cy={corner.y} r={12} fill="none" stroke="#ff3c78" strokeWidth={5} />
+      <path d={`M ${ox + 90} ${oy} A 90 90 0 0 0 ${ox + 90 * Math.cos(a)} ${oy - 90 * Math.sin(a)}`} stroke={INK} strokeWidth={4} fill="none" />
+    </svg>
+  );
+};
+
+// Harmonic stack: each arrow = how far a block sticks out past the one below (1/2, 1/4, 1/6 …)
+const Harmonic: React.FC<{t: number; d: DiagData}> = ({t, d}) => {
+  const n = d.blocks;
+  const L = 200;
+  const h = 46;
+  let acc = 0;
+  const right: number[] = [];
+  for (let i = n; i >= 1; i--) {
+    acc += (d.fraction * L) / (2 * i);
+    right[i] = acc;
+  }
+  const edgeX = 330;
+  const baseY = H - 70;
+  const cols = ['#ffd23f', '#2ec4b6', '#ff6b6b', '#b388ff', '#7bd389', '#ff9f1c'];
+  return (
+    <svg width={W} height={H}>
+      <rect x={20} y={baseY} width={edgeX - 20} height={60} fill="#6a5fd6" />
+      <line x1={edgeX} x2={edgeX} y1={30} y2={H - 10} stroke="#ff3c78" strokeWidth={4} strokeDasharray="10 8" />
+      {[...Array(n)].map((_, j) => {
+        const i = n - j;
+        const show = clamp((t - j * 0.3) / 0.25);
+        const y = baseY - (j + 1) * h;
+        return (
+          <g key={i} opacity={show}>
+            <rect x={edgeX + right[i] - L} y={y} width={L} height={h - 4} rx={4} fill={cols[j % cols.length]} stroke={INK} strokeWidth={3} />
+            {(() => {
+              const below = i === n ? 0 : right[i + 1];
+              return <path d={`M ${edgeX + below} ${y + h - 2} V ${y + h + 6} M ${edgeX + below} ${y + h + 2} H ${edgeX + right[i]} M ${edgeX + right[i]} ${y + h - 2} V ${y + h + 6}`} stroke="#ff3c78" strokeWidth={4} />;
+            })()}
+          </g>
+        );
+      })}
+      <circle cx={edgeX + right[1] - L / 2} cy={baseY - n * h + h / 2 - 2} r={8} fill={INK} opacity={clamp((t - 2) / 0.3)} />
+    </svg>
+  );
+};
+
+// Dome: the angle where gravity can no longer hold the ball on the curve
+const Dome: React.FC<{t: number; d: DiagData}> = ({t, d}) => {
+  const R = 300;
+  const cx = 300;
+  const cy = H - 50;
+  const deg = Math.min(d.deg, (t / 2.2) * d.deg);
+  const a = (deg * Math.PI) / 180;
+  const px = cx + R * Math.sin(a);
+  const py = cy - R * Math.cos(a);
+  return (
+    <svg width={W} height={H}>
+      <path d={`M ${cx - R} ${cy} A ${R} ${R} 0 0 1 ${cx + R} ${cy} Z`} fill="#bfe9ff" stroke={INK} strokeWidth={4} />
+      <line x1={cx} y1={cy} x2={cx} y2={cy - R - 20} stroke={INK} strokeWidth={3} strokeDasharray="8 8" />
+      <line x1={cx} y1={cy} x2={px} y2={py} stroke="#ff3c78" strokeWidth={5} />
+      <path d={`M ${cx} ${cy - 90} A 90 90 0 0 1 ${cx + 90 * Math.sin(a)} ${cy - 90 * Math.cos(a)}`} stroke="#ff3c78" strokeWidth={5} fill="none" />
+      <circle cx={px} cy={py - 18} r={18} fill="#ff6b6b" stroke={INK} strokeWidth={3} />
+      <line x1={cx - R - 10} x2={cx + R + 120} y1={cy - (2 / 3) * R} y2={cy - (2 / 3) * R} stroke="#ffb703" strokeWidth={4} strokeDasharray="10 8" opacity={clamp((t - 2.2) / 0.4)} />
+      <text x={cx + 120} y={cy - 110} fontSize={60} fontFamily="Anton, Inter, sans-serif" fill="#ff3c78" opacity={clamp((t - 2.0) / 0.4)}>
+        {Math.round(d.deg)}°
+      </text>
+    </svg>
+  );
+};
+
 export const Diagram: React.FC<{type: string; t: number; sim: SimData; colors: Record<string, string>; palette: string[]}> = ({type, t, sim, colors, palette}) => {
   const o = interpolate(t, [0, 0.35], [0, 1], {extrapolateRight: 'clamp'});
   return (
@@ -143,6 +305,16 @@ export const Diagram: React.FC<{type: string; t: number; sim: SimData; colors: R
       {type === 'energy-split' && <EnergySplit t={t} colors={colors} />}
       {type === 'track-profiles' && <TrackProfiles t={t} sim={sim} colors={colors} />}
       {type === 'domino-energy' && <DominoEnergy t={t} sim={sim} palette={palette} />}
+      {(() => {
+        const d = (sim as unknown as {diagram?: DiagData}).diagram;
+        if (!d) return null;
+        if (type === 'strobe') return <Strobe t={t} sim={sim} d={d} />;
+        if (type === 'bars') return <Bars t={t} d={d} />;
+        if (type === 'tip-slide') return <TipSlide t={t} d={d} />;
+        if (type === 'harmonic') return <Harmonic t={t} d={d} />;
+        if (type === 'dome') return <Dome t={t} d={d} />;
+        return null;
+      })()}
     </div>
   );
 };

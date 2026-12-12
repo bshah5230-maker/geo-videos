@@ -12,6 +12,7 @@ import {Fx} from '../show/Show';
 import {cameraAt, Cam} from './camera';
 import {segmentAt, simAt, useEpisode, poseAt} from './data';
 import {Dominoes, RollRace, TrackRace} from './Scenes';
+import {GenericScene} from './GenericScene';
 import {Overlay} from './Overlay';
 import {FxEvent, Particles} from './Particles';
 
@@ -98,7 +99,10 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
       const s = ep.sims[c.puzzle];
       const pz = ep.tl.puzzles.find((p) => p.id === c.puzzle)!;
       let pos: [number, number, number] = [0, 0.2, 0];
-      if (s.sim === 'domino-grow') {
+      const gs = s as unknown as {generic?: boolean; grid?: {pos: number[]; h: number}};
+      if (gs.generic) {
+        pos = [gs.grid?.pos[0] ?? 0, Math.min(1.2, (gs.grid?.h ?? 1) * 0.35), 0.3];
+      } else if (s.sim === 'domino-grow') {
         const d = (s.geometry as {dims: {x: number; h: number}[]}).dims;
         pos = [d[d.length - 1].x + 1.5, 0.3, 0];
       } else {
@@ -119,9 +123,14 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
   const sim = ep.sims[puzzle];
   const pz = ep.tl.puzzles.find((p) => p.id === puzzle)!;
   const cam = cameraAt(ep.tl, ep.sims, vt, puzzle, st);
-  const badges = ['choices', 'pause', 'reveal', 'replay'].includes(seg.kind);
-  const light: [[number, number, number], number] =
-    sim.sim === 'roll-race' ? [[0, 0.3, 3.3], 5] : sim.sim === 'track-race' ? [[0, 0.8, 2.2], 4] : [[5.5, 0.5, 0], 8];
+  const badges = ['question', 'choices', 'pause', 'reveal'].includes(seg.kind);
+  const gsim = sim as unknown as {generic?: boolean; grid?: {pos: number[]; w: number; h: number}};
+  // blueprint draw-on during the promise intro: lines first, then the set fills in
+  const bp = seg.kind === 'promise' ? 1 - Math.min(1, Math.max(0, (vt - seg.from) / (seg.to - seg.from) - 0.35) / 0.45) : 0;
+  const trails = ['reveal', 'replay', 'hook'].includes(seg.kind);
+  const light: [[number, number, number], number] = gsim.generic && gsim.grid
+    ? [[gsim.grid.pos[0], gsim.grid.h * 0.3, 0], Math.max(gsim.grid.w, gsim.grid.h) * 0.75]
+    : sim.sim === 'roll-race' ? [[0, 0.3, 3.3], 5] : sim.sim === 'track-race' ? [[0, 0.8, 2.2], 4] : [[5.5, 0.5, 0], 8];
 
   return (
     <AbsoluteFill style={{background: ep.tl.studio.horizon}}>
@@ -137,6 +146,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
+        {gsim.generic && <GenericScene sim={sim} st={st} bp={bp} trails={trails} badges={badges} />}
         <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />
         <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />
         {fx && <Fx replay={seg.kind === 'replay'} bloom={0.25} threshold={0.985} vignette={0.18} replayVignette={0.4} />}

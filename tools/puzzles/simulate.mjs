@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {dominoRun} from './domino.mjs';
+import {GENERIC_SIMS} from './sims-generic.mjs';
 
 const [epPath, outDir] = process.argv.slice(2);
 if (!epPath || !outDir) {
@@ -417,7 +418,7 @@ function dominoGrow(pz) {
 }
 
 // ------------------------------------------------------------------ run all puzzles
-const SIMS = {'roll-race': rollRace, 'track-race': trackRace, 'domino-grow': dominoGrow};
+const SIMS = {'roll-race': rollRace, 'track-race': trackRace, 'domino-grow': dominoGrow, ...GENERIC_SIMS};
 const report = {};
 let ok = true;
 for (const pz of ep.puzzles) {

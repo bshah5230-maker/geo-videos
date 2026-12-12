@@ -21,7 +21,7 @@ const recorder = (bodies) => {
 
 export function dominoRun(P, record = true) {
   const world = new RAPIER.World({x: 0, y: -G, z: 0});
-  const DT = 1 / (P.simHz ?? 3000);
+  const DT = 1 / (P.simHz ?? 2400); // must divide the 240 Hz recording rate
   world.timestep = DT;
   world.numSolverIterations = 8;
   world.createCollider(RAPIER.ColliderDesc.cuboid(40, 0.5, 10).setTranslation(15, -0.5, 0).setFriction(P.floorFriction ?? 0.6));

@@ -42,10 +42,16 @@ const t0 = Date.now();
 const readTl = () => JSON.parse(fs.readFileSync(path.join(work, 'timeline.json'), 'utf8'));
 
 function prepare(chunks) {
+  const rules = ep.format !== 'test'; // the PTP01 format test predates the channel rules
+  if (!rules) console.log('format "test": channel rules skipped');
+  // 0. Channel rules, plan phase (memory: reused puzzles, style/hook repeats, why/source/real-world…)
+  if (rules) run('node', ['tools/puzzles/rules.mjs', epPath, '--phase', 'plan']);
   // 1. Simulate + verify against theory (exits non-zero on disagreement)
   run('node', ['tools/puzzles/simulate.mjs', epPath, work]);
   // 2. Timeline (+ 8-word check, studio colours, +1 per puzzle)
   run('npx', ['tsx', 'tools/puzzles/timeline.ts', epPath, work, path.join(work, 'timeline.json')]);
+  // 2b. Channel rules, final phase (structure: hook ≤3 s, countdowns, +1, halfway, ending, length)
+  if (rules) run('node', ['tools/puzzles/rules.mjs', epPath, '--phase', 'final', '--work', work, ...(args.includes('--publish') ? ['--publish'] : [])]);
   const tl = readTl();
   // 3. Music (our own procedural track) + beats (librosa)
   const music = path.join(work, 'music.wav');

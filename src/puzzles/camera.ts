@@ -46,6 +46,35 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
   const whySeg = tl.segments.find((x) => x.kind === 'why' && x.puzzle === sp.seg.puzzle && x.index === sp.seg.index);
   const why = whySeg ? ease(Math.max(0, Math.min(1, (vt - whySeg.from) / 0.9))) : 0;
 
+  const gen = sim as unknown as {generic?: boolean; cams?: Record<string, Cam & {pos: V3}>; grid?: {w: number}};
+  if (gen.generic && gen.cams) {
+    const c = gen.cams;
+    const wide = c.wide;
+    const push = {pos: (c.push?.pos ?? wide.pos) as V3, target: wide.target, fov: wide.fov};
+    const drift = (a: Cam, k: number): Cam => ({pos: [a.pos[0] + 0.04 * k, a.pos[1] + 0.02 * k, a.pos[2] - 0.06 * k], target: a.target, fov: a.fov});
+    // during WHY the diagram panel covers the right of the frame: slide the view so the scene sits left
+    const shifted = (a: Cam): Cam => {
+      const d = Math.hypot(a.pos[0] - a.target[0], a.pos[1] - a.target[1], a.pos[2] - a.target[2]);
+      const visW = 2 * d * Math.tan(((a.fov / 2) * Math.PI) / 180) * (16 / 9);
+      const dx = 0.24 * visW * why;
+      return {pos: [a.pos[0] + dx, a.pos[1], a.pos[2]], target: [a.target[0] + dx, a.target[1], a.target[2]], fov: a.fov};
+    };
+    switch (sp.shot) {
+      case 'hook':
+        return drift(c.hook ?? c.replay, e);
+      case 'intro':
+      case 'promise':
+        return {pos: L(wide.pos, push.pos, e), target: wide.target, fov: wide.fov};
+      case 'reveal':
+        return drift(c.reveal, e);
+      case 'replay':
+        return drift(c.replay, e);
+      case 'outro':
+        return shifted(drift(c.outro, e * 0.5));
+      default:
+        return {pos: L(push.pos, wide.pos, e), target: wide.target, fov: wide.fov};
+    }
+  }
   if (sim.sim === 'roll-race') {
     const g = sim.geometry as {angle: number; top: {y: number}; zBottom: number; wallZ: number};
     const yAt = (z: number) => Math.max(0, g.top.y - z * Math.tan(g.angle));

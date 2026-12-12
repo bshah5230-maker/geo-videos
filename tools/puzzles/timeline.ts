@@ -16,8 +16,8 @@ const ep = JSON.parse(fs.readFileSync(epPath, 'utf8'));
 const sims: Record<string, SimData> = {};
 for (const pz of ep.puzzles) sims[pz.id] = JSON.parse(fs.readFileSync(path.join(simDir, `${pz.id}.json`), 'utf8'));
 
-const T = {question: 3.4, question2: 2.8, choices: 4.6, pause: 4.0, winner: 3.0, whyLine: 3.1, whyIntro: 0.3, score: 3.0, endLine: 2.3};
-const COLORS = ['#ff5a5f', '#2f80ed', '#ffb703'];
+const T = {question: 3.4, question2: 2.8, setup: 0, choices: 4.6, pause: 4.0, winner: 3.0, whyLine: 3.1, whyIntro: 0.3, score: 3.0, endLine: 2.3, ...(ep.timing ?? {})};
+const COLORS: string[] = ep.choiceColors ?? ['#ff5a5f', '#2f80ed', '#ffb703'];
 // Coloured studio per episode (never plain white): every episode file must define one.
 const st0 = ep.studio;
 if (!st0?.top || !st0?.horizon || !st0?.floor) throw new Error('episode.studio {name, top, horizon, floor} is required');
@@ -66,6 +66,18 @@ const endState = (pz: string) => (sims[pz].frames - 1) / sims[pz].hz;
   tl.sfx.push({t: s.from + 0.1, type: 'whoosh'}, {t: half, type: 'pop'});
 }
 
+// ---------------------------------------------------------------- intro: promise the payoff
+if (ep.intro?.lines?.length) {
+  const lines: string[] = ep.intro.lines;
+  const per = 2.4;
+  const s = seg('promise', lines.length * per + 0.4, ep.puzzles[0].id, 0);
+  simStatic(s, ep.puzzles[0].id, 0);
+  lines.forEach((l, k) => {
+    text(s.from + 0.2 + k * per, k === lines.length - 1 ? s.to - 0.05 : s.from + 0.2 + (k + 1) * per, 'promise', l);
+    tl.sfx.push({t: s.from + 0.2 + k * per, type: k ? 'pop' : 'whoosh'});
+  });
+}
+
 // ---------------------------------------------------------------- puzzles
 let score = 0;
 ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
@@ -75,7 +87,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   tl.puzzles.push({id: pz.id, sim: pz.sim, answer: pz.answer, colors});
   const chipStart = t;
   // QUESTION (one or two lines)
-  const qs = seg('question', T.question + (pz.question.length > 1 ? T.question2 : 0), pz.id, n);
+  const qs = seg('question', T.question + (pz.question.length > 1 ? T.question2 : 0) + T.setup, pz.id, n);
   simStatic(qs, pz.id, 0);
   text(qs.from + 0.1, qs.to, 'tag', pz.tag);
   if (pz.question.length === 1) text(qs.from + 0.35, qs.to - 0.05, 'question', pz.question[0]);
@@ -121,6 +133,12 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   tl.simMaps.push({from: rps.from, to: rps.to, puzzle: pz.id, pts: [[rps.from, rp.from], [rps.to, rp.to]]});
   text(rps.from + 0.1, rps.to - 0.1, 'replay', 'REPLAY');
   tl.sfx.push({t: rps.from, type: 'rewind'});
+  if (pz.realtime) {
+    // the whole thing once more at real speed (how fast it really is)
+    const rt = seg('realtime', pz.realtime + 0.5, pz.id, n);
+    tl.simMaps.push({from: rt.from, to: rt.to, puzzle: pz.id, pts: [[rt.from, 0], [rt.from + 0.25, 0], [rt.to - 0.25, pz.realtime], [rt.to, pz.realtime]]});
+    text(rt.from + 0.1, rt.to - 0.1, 'replay', 'REAL SPEED');
+  }
   // WINNER
   const ws = seg('winner', T.winner, pz.id, n);
   const settle = Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4);
@@ -130,12 +148,13 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   tl.checks.push({t: r3(ws.from + 0.15), puzzle: pz.id});
   tl.sfx.push({t: ws.from + 0.15, type: 'ding'});
   // WHY
-  const ys = seg('why', T.whyIntro + pz.why.length * T.whyLine, pz.id, n);
+  const whyLines: {text: string; kind: 'why' | 'why-real'}[] = [...pz.why.map((l: string) => ({text: l, kind: 'why' as const})), ...(pz.realWorld ? [{text: pz.realWorld, kind: 'why-real' as const}] : [])];
+  const ys = seg('why', T.whyIntro + whyLines.length * T.whyLine, pz.id, n);
   simStatic(ys, pz.id, settle);
   text(ys.from + 0.1, ys.to, 'whyHead', 'WHY?');
-  pz.why.forEach((line: string, k: number) => {
+  whyLines.forEach((line, k) => {
     const a = ys.from + T.whyIntro + k * T.whyLine;
-    text(a, k === pz.why.length - 1 ? ys.to : a + T.whyLine, 'why', line);
+    text(a, k === whyLines.length - 1 ? ys.to : a + T.whyLine, line.kind, line.text);
     tl.sfx.push({t: a, type: 'pop', gain: 0.6});
   });
   tl.diagrams.push({from: ys.from, to: ys.to, puzzle: pz.id, type: pz.diagram});
@@ -152,10 +171,32 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   tl.choices.push({from: cs.from, to: ws.from, compactAt: ps.from, puzzle: pz.id, items: pz.choices.map((c: {key: string; label: string}) => ({...c, color: colors[c.key]})), answer: pz.answer, revealAt: ws.from} as ChoiceCue);
   tl.chips.push({from: r3(cs.from), to: r3(t), text: `${n}/${ep.puzzles.length}`});
   void chipStart;
+  if (ep.halfway && n === ep.halfway.after) {
+    const boss = ep.puzzles[ep.puzzles.length - 1].id;
+    const hs = seg('halfway', 3.4, boss, 0);
+    simStatic(hs, boss, 0);
+    text(hs.from + 0.15, hs.to - 0.1, 'halfway', ep.halfway.text);
+    tl.sfx.push({t: hs.from + 0.1, type: 'whoosh'});
+  }
 });
 
 // ---------------------------------------------------------------- end card
-{
+if (ep.end.score) {
+  const boss = ep.puzzles[ep.puzzles.length - 1].id;
+  const parts: {text: string; kind: TextCue['kind']; dur: number}[] = [
+    ...ep.end.score.map((l: string) => ({text: l, kind: 'scorecard' as const, dur: 2.2})),
+    {text: ep.end.comment, kind: 'comment' as const, dur: 2.4},
+    {text: ep.end.tease, kind: 'tease' as const, dur: 3.2},
+  ];
+  const es = seg('end', parts.reduce((a, p) => a + p.dur, 0) + 0.6, boss, 0);
+  simStatic(es, boss, endState(boss));
+  let a = es.from + 0.2;
+  parts.forEach((p, k) => {
+    text(a, k === parts.length - 1 ? es.to - 0.1 : a + p.dur, p.kind, p.text);
+    tl.sfx.push({t: a, type: p.kind === 'tease' ? 'whoosh' : p.kind === 'comment' ? 'coin' : 'pop'});
+    a += p.dur;
+  });
+} else {
   const lines: string[] = ep.end.lines;
   const es = seg('end', lines.length * T.endLine + 0.8, ep.puzzles[ep.puzzles.length - 1].id, 0);
   simStatic(es, ep.puzzles[ep.puzzles.length - 1].id, endState(ep.puzzles[ep.puzzles.length - 1].id));
@@ -180,7 +221,7 @@ for (let f = 0; f < tl.duration * tl.fps; f++) {
   const dg = tl.diagrams.filter((x) => vt >= x.from && vt < x.to);
   // choices are hidden while WHY/score show; the tag hides once choices appear
   const words =
-    txt.reduce((s, x) => s + countWords(x.text), 0) + ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.reduce((s, d) => s + (DIAGRAM_WORDS[d.type] ?? 0), 0);
+    txt.reduce((s, x) => s + countWords(x.text), 0) + ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.reduce((s, d) => s + ((sims[d.puzzle] as unknown as {diagram?: {words?: number}}).diagram?.words ?? DIAGRAM_WORDS[d.type] ?? 0), 0);
   if (words > worst.words) worst = {vt, words, what: [...txt.map((x) => x.text), ...ch.map((c) => c.items.map((i) => `${i.key} ${i.label}`).join(' | ')), ...chips.map((c) => c.text)].join(' / ')};
 }
 // every puzzle must end with "+1 IF YOU GOT IT"
@@ -188,6 +229,7 @@ for (const p of tl.puzzles) {
   const sc = tl.segments.find((s) => s.kind === 'score' && s.puzzle === p.id);
   if (!sc || !tl.texts.some((x) => x.kind === 'score' && x.from >= sc.from && x.from < sc.to)) throw new Error(`puzzle ${p.id} has no +1 score card`);
 }
+tl.maxWords = worst.words;
 fs.mkdirSync(path.dirname(outPath), {recursive: true});
 fs.writeFileSync(outPath, JSON.stringify(tl, null, 1));
 console.log(`timeline: ${tl.duration.toFixed(2)}s, ${tl.segments.length} segments, ${tl.texts.length} text cues`);
