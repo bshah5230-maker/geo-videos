@@ -191,7 +191,8 @@ for (const p of tl.puzzles) {
 fs.mkdirSync(path.dirname(outPath), {recursive: true});
 fs.writeFileSync(outPath, JSON.stringify(tl, null, 1));
 console.log(`timeline: ${tl.duration.toFixed(2)}s, ${tl.segments.length} segments, ${tl.texts.length} text cues`);
-console.log(`max words on screen: ${worst.words} at ${worst.vt.toFixed(2)}s (${worst.what})`);
+// public CI logs must not show episode text
+console.log(`max words on screen: ${worst.words} at ${worst.vt.toFixed(2)}s${process.env.GITHUB_ACTIONS ? '' : ` (${worst.what})`}`);
 if (worst.words > 8) {
   console.error('FAIL: more than 8 words on screen at once');
   process.exit(2);
