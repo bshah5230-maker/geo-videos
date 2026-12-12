@@ -143,6 +143,9 @@ export const buildCamera = (L: Loaded) => {
         pos = add(pos, [Math.sin(vt * 90) * k, Math.cos(vt * 77) * k * 0.6, 0]);
       }
     }
+    // Keep the camera in a safe sideways corridor so it never clips the stands, rails or walls.
+    const maxX = ar.walls ? ar.width / 2 - 1.0 : ar.width / 2 + 7.0;
+    pos = [Math.max(origin[0] - maxX, Math.min(origin[0] + maxX, pos[0])), pos[1], pos[2]];
     if (isSlow(sim, vt)) fov -= 4;
     return {pos, target: mix(target, target, 1), fov, flash: rig.flash};
   };
