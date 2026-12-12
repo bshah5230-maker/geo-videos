@@ -45,7 +45,7 @@ export const Hud: React.FC<{L: Loaded; vt: number; cam: CamState; leaderPos: V3 
   return (
     <AbsoluteFill style={{fontFamily: FONT, color: '#f5f2ea'}}>
       {/* Act transition flash (GSAP-driven) */}
-      {cam.flash > 0.001 && <AbsoluteFill style={{background: '#fff', opacity: cam.flash * 0.85}} />}
+      {cam.flash > 0.001 && <AbsoluteFill style={{background: '#fff', opacity: cam.flash * 0.55}} />}
 
       {/* Countdown 3-2-1-GO */}
       {evs

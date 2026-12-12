@@ -60,7 +60,8 @@ if (!args.includes('--skip-render')) {
   const props = JSON.stringify({data: ep.id, fps, durationSec: videoSec});
   const r = ['remotion', 'render', 'src/index.ts', 'Tournament', silent, `--props=${props}`, '--codec=h264', '--pixel-format=yuv420p', '--muted', '--log=error'];
   if (process.env.REMOTION_BROWSER) r.push(`--browser-executable=${process.env.REMOTION_BROWSER}`);
-  if (process.env.CONCURRENCY) r.push(`--concurrency=${process.env.CONCURRENCY}`);
+  // One render tab by default: two tabs sharing software WebGL produced corrupted (tiled) frames.
+  r.push(`--concurrency=${process.env.CONCURRENCY ?? 1}`);
   run('npx', r);
 }
 // 6. SFX from events.json, then FFmpeg mixes music + SFX and muxes with the video
@@ -69,7 +70,9 @@ run('python3', ['tools/tournaments/sfx.py', path.join(work, 'events.json'), sfx,
 fs.mkdirSync(path.dirname(out), {recursive: true});
 run('ffmpeg', ['-y', '-loglevel', 'error', '-i', silent, '-i', music, '-i', sfx, '-filter_complex',
   `[1:a]atrim=0:${videoSec},asetpts=PTS-STARTPTS,volume=0.55,afade=t=out:st=${videoSec - 2}:d=2[m];[2:a]volume=1.0[s];[m][s]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]`,
-  '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', '-shortest', out]);
+  // Remotion's h264 comes out full-range (yuvj420p); convert to standard limited-range yuv420p.
+  '-map', '0:v', '-map', '[a]', '-vf', 'scale=in_range=pc:out_range=tv,format=yuv420p', '-color_range', 'tv',
+  '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', '-shortest', out]);
 
 // 7. Verify with ffprobe
 const info = probe(out, ['-show_streams', '-show_format']);
@@ -81,6 +84,21 @@ const det = execFileSync('sh', ['-c', `ffmpeg -hide_banner -i "${out}" -af volum
   .toString()
   .trim()
   .replace(/\[Parsed_volumedetect[^\]]*\]\s*/g, '');
+// Corrupted-frame scan: an isolated brightness spike vs both neighbours means a bad capture.
+// Act-transition flashes (±0.4 s around each boundary) are expected and skipped.
+execFileSync('sh', ['-c', `ffmpeg -hide_banner -i "${out}" -vf "scale=160:90,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${work}/yavg.txt" -an -f null - 2>/dev/null`]);
+const yavg = [...fs.readFileSync(path.join(work, 'yavg.txt'), 'utf8').matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
+const bounds = [];
+{
+  let acc = 0;
+  for (const a of ep.acts) bounds.push((acc += a.videoDuration));
+}
+const spikes = [];
+for (let i = 1; i < yavg.length - 1; i++) {
+  const t = i / fps;
+  if (bounds.some((b) => Math.abs(t - b) < 0.4)) continue;
+  if (Math.abs(yavg[i] - yavg[i - 1]) > 15 && Math.abs(yavg[i] - yavg[i + 1]) > 15 && (yavg[i] - yavg[i - 1]) * (yavg[i] - yavg[i + 1]) > 0) spikes.push(i);
+}
 const checks = [
   ['video codec h264', v.codec_name === 'h264', v.codec_name],
   ['pixel format yuv420p', v.pix_fmt === 'yuv420p', v.pix_fmt],
@@ -88,6 +106,7 @@ const checks = [
   [`${fps} fps`, Math.abs(num / den - fps) < 0.01, v.r_frame_rate],
   ['audio stream present (aac)', !!a && a.codec_name === 'aac', a ? `${a.codec_name} ${a.sample_rate}Hz ${a.channels}ch` : 'none'],
   [`duration ≈ ${videoSec}s`, Math.abs(Number(info.format.duration) - videoSec) < 0.15, Number(info.format.duration).toFixed(3)],
+  ['no corrupted frames', spikes.length === 0, spikes.length ? `${spikes.length} suspect frames: ${spikes.slice(0, 12).join(', ')}` : `0 of ${yavg.length} frames flagged`],
   ['audio not silent', !/max_volume: -inf/.test(det) && /max_volume/.test(det), det.replace(/\n/g, ' | ')],
 ];
 console.log('\nffprobe checks:');

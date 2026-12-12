@@ -99,7 +99,9 @@ export const buildCamera = (L: Loaded) => {
     // Chase: behind and above the leaders.
     cands.chase = [add(add(add(focus, fwd, -9.5), up, 4.0), X, 1.4), add(add(focus, fwd, 7), up, 0.6), 52];
     // Side angle: track alongside the pack.
-    cands.side = [add(add(add(focus, X, a.arena.width / 2 + 5.5), up, 2.4), fwd, 1.0), add(focus, up, 0.6), 46];
+    // In walled arenas (canyon) the side camera stays inside the walls, higher up.
+    const sideX = a.arena.walls ? a.arena.width / 2 - 1.2 : a.arena.width / 2 + 5.5;
+    cands.side = [add(add(add(focus, X, sideX), up, a.arena.walls ? 5.0 : 2.4), fwd, a.arena.walls ? -3 : 1.0), add(focus, up, 0.6), a.arena.walls ? 54 : 46];
     // Hero (slow-mo): low and close on the knocked racer.
     const ev = a.slow.event !== null ? events.events[a.slow.event] : null;
     let heroAt: V3 = focus;
@@ -109,7 +111,8 @@ export const buildCamera = (L: Loaded) => {
     // Boss: low angle from in front of the Titan.
     let bossPos: V3 = add(origin, fwd, 90);
     if (bossIdx >= 0) bossPos = sampleAt(L, st).objects[bossIdx].pos;
-    cands.boss = [add(add(add(bossPos, fwd, -16), up, 1.2), X, -5), add(add(bossPos, up, 1.5), fwd, -6), 48];
+    // In front of the Titan, looking back at the racers charging toward it.
+    cands.boss = [add(add(add(bossPos, fwd, 9), up, 3.0), X, 4.5), add(add(bossPos, fwd, -12), up, 0.8), 52];
     // Finish: low at the line, looking back down the track.
     const fz = ar.finishZ ?? ar.length - 20;
     const line = add(origin, fwd, fz);
