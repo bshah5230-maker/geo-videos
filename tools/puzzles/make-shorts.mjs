@@ -35,7 +35,7 @@ ep.puzzles.forEach((pz, i) => {
   const {realtime, ...p0} = pz; // Shorts skip the real-speed pass
   void realtime;
   // paramsShort: same physics, laid out / sized for a 9:16 close camera (verified like the original)
-  const forShort = (z) => ({...z, params: {...z.params, ...(z.paramsShort ?? {})}, ...(z.revealShort ? {reveal: z.revealShort} : {}), ...(z.replayShort ? {replay: z.replayShort} : {})});
+  const forShort = (z) => ({...z, params: {...z.params, ...(z.paramsShort ?? {})}, ...(z.revealShort ? {reveal: z.revealShort} : {}), ...(z.replayShort ? {replay: z.replayShort} : {}), ...(z.winnerShort ? {winner: z.winnerShort} : {})});
   const p = forShort(p0);
   const short = {
     id: `${ep.id}s${n}`,
