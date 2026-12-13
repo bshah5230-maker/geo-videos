@@ -49,7 +49,8 @@ const seg = (kind: Segment['kind'], dur: number, puzzle: string | null, index: n
   t += dur;
   return s;
 };
-const text = (from: number, to: number, kind: TextCue['kind'], s: string) => tl.texts.push({from: r3(from), to: r3(to), kind, text: s});
+// pop = appears at full strength instantly (no fade-in): answers, WHY lines, a Short's first question
+const text = (from: number, to: number, kind: TextCue['kind'], s: string, pop = false) => tl.texts.push({from: r3(from), to: r3(to), kind, text: s, ...(pop ? {pop: true} : {})});
 const simStatic = (s: Segment, puzzle: string, st: number) => tl.simMaps.push({from: s.from, to: s.to, puzzle, pts: [[s.from, st], [s.to, st]]});
 const lastFinish = (pz: string) => Math.max(...sims[pz].events.filter((e) => e.type === 'finish' || e.type === 'impact').map((e) => e.t));
 const endState = (pz: string) => (sims[pz].frames - 1) / sims[pz].hz;
@@ -86,17 +87,30 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   pz.choices.forEach((c: {key: string}, k: number) => (colors[c.key] = COLORS[k]));
   tl.puzzles.push({id: pz.id, sim: pz.sim, answer: pz.answer, colors});
   const chipStart = t;
+  // SHORTS open on motion: the question is on screen from frame 0 over the set-up starting to move
+  // (cut well before any outcome), then a quick rewind to the start for the choices
+  const short = ep.format === 'short';
+  const hookEnd: number = short ? sims[pz.id].shortHook ?? 0 : 0;
+  let hs: Segment | null = null;
+  if (short) {
+    hs = seg('hook', T.shortHook ?? 1.8, pz.id, n);
+    tl.simMaps.push({from: hs.from, to: hs.to, puzzle: pz.id, pts: [[hs.from, 0], [hs.to, hookEnd]]});
+    tl.sfx.push({t: hs.from + 0.05, type: 'whoosh'});
+  }
   // QUESTION (one or two lines)
   const qs = seg('question', T.question + (pz.question.length > 1 ? T.question2 : 0) + T.setup, pz.id, n);
   // questionSim [a, b]: the set-up builds itself during the question (e.g. blocks stacked one by
   // one), stopping at b — before anything that decides the answer happens
   const q0: number = pz.questionSim?.[1] ?? 0;
-  if (pz.questionSim) tl.simMaps.push({from: qs.from, to: qs.to, puzzle: pz.id, pts: [[qs.from, pz.questionSim[0]], [qs.from + 0.3, pz.questionSim[0]], [qs.to - 0.3, q0], [qs.to, q0]]});
+  if (short && pz.questionSim) simStatic(qs, pz.id, q0); // the hook already built it
+  else if (short) tl.simMaps.push({from: qs.from, to: qs.to, puzzle: pz.id, pts: [[qs.from, hookEnd], [qs.from + 0.35, 0], [qs.to, 0]]}); // rewind
+  else if (pz.questionSim) tl.simMaps.push({from: qs.from, to: qs.to, puzzle: pz.id, pts: [[qs.from, pz.questionSim[0]], [qs.from + 0.3, pz.questionSim[0]], [qs.to - 0.3, q0], [qs.to, q0]]});
   else simStatic(qs, pz.id, 0);
-  text(qs.from + 0.1, qs.to, 'tag', pz.tag);
-  if (pz.question.length === 1) text(qs.from + 0.35, qs.to - 0.05, 'question', pz.question[0]);
+  const q1 = hs ? hs.from : qs.from + 0.35; // first question line (Shorts: frame 0, full strength)
+  text(hs ? hs.from : qs.from + 0.1, qs.to, 'tag', pz.tag, short);
+  if (pz.question.length === 1) text(q1, qs.to - 0.05, 'question', pz.question[0], short);
   else {
-    text(qs.from + 0.35, qs.from + T.question2 + 0.2, 'question', pz.question[0]);
+    text(q1, qs.from + T.question2 + 0.2, 'question', pz.question[0], short);
     text(qs.from + T.question2 + 0.2, qs.to - 0.05, 'question', pz.question[1]);
     tl.sfx.push({t: qs.from + T.question2 + 0.2, type: 'whoosh', gain: 0.7});
   }
@@ -147,18 +161,20 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   const ws = seg('winner', T.winner, pz.id, n);
   const settle = Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4);
   tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, Math.min(st, settle)], [ws.from + 0.8, settle], [ws.to, settle]]});
-  text(ws.from + 0.35, ws.to, 'winner', pz.winner[0]);
-  text(ws.from + 0.9, ws.to, 'winner2', pz.winner[1]);
+  // the answer pops in at full strength (no fade) and holds for the whole winner segment
+  text(ws.from + 0.15, ws.to, 'winner', pz.winner[0], true);
+  text(ws.from + 0.5, ws.to, 'winner2', pz.winner[1], true);
   tl.checks.push({t: r3(ws.from + 0.15), puzzle: pz.id});
   tl.sfx.push({t: ws.from + 0.15, type: 'ding'});
   // WHY
   const whyLines: {text: string; kind: 'why' | 'why-real'}[] = [...pz.why.map((l: string) => ({text: l, kind: 'why' as const})), ...(pz.realWorld ? [{text: pz.realWorld, kind: 'why-real' as const}] : [])];
-  const ys = seg('why', T.whyIntro + whyLines.length * T.whyLine, pz.id, n);
+  const ys = seg('why', whyLines.length * T.whyLine + 0.2, pz.id, n);
   simStatic(ys, pz.id, settle);
-  text(ys.from + 0.1, ys.to, 'whyHead', 'WHY?');
+  // card, heading and first line appear together: never an empty card
+  text(ys.from, ys.to, 'whyHead', 'WHY?', true);
   whyLines.forEach((line, k) => {
-    const a = ys.from + T.whyIntro + k * T.whyLine;
-    text(a, k === whyLines.length - 1 ? ys.to : a + T.whyLine, line.kind, line.text);
+    const a = ys.from + k * T.whyLine;
+    text(a, k === whyLines.length - 1 ? ys.to : a + T.whyLine, line.kind, line.text, true);
     tl.sfx.push({t: a, type: 'pop', gain: 0.6});
   });
   tl.diagrams.push({from: ys.from, to: ys.to, puzzle: pz.id, type: pz.diagram});
@@ -205,7 +221,7 @@ if (ep.end.score) {
   // Shorts end on a cliffhanger: the NEXT puzzle's set-up (teaser), never its answer
   const endPz = ep.teaser ? ep.teaser.id : ep.puzzles[ep.puzzles.length - 1].id;
   const es = seg('end', lines.length * T.endLine + 0.8, endPz, 0);
-  simStatic(es, endPz, ep.teaser ? 0 : endState(endPz));
+  simStatic(es, endPz, ep.teaser ? ep.teaser.questionSim?.[1] ?? 0 : endState(endPz)); // a build-up teaser shows its built set-up
   if (ep.teaser) tl.teaser = ep.teaser.id;
   lines.forEach((l, k) => {
     const a = es.from + 0.2 + k * T.endLine;

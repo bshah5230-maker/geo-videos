@@ -15,7 +15,7 @@ import path from 'node:path';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {dominoRun} from './domino.mjs';
 import {GENERIC_SIMS} from './sims-generic.mjs';
-import {autoFrame, objectSizes} from './framing.mjs';
+import {autoFrame, objectSizes, trackPortrait, trackSize} from './framing.mjs';
 
 const [epPath, outDir] = process.argv.slice(2);
 if (!epPath || !outDir) {
@@ -437,6 +437,27 @@ for (const pz of [...ep.puzzles, ...(ep.teaser ? [ep.teaser] : [])]) {
     autoFrame(p, {...fo, ...(pz.framePortrait ?? {}), portrait: true, replayT: pz.replay ? [pz.replay.from, pz.replay.to] : null});
     out.camsP = p.cams;
     out.sizesP = {wide: sz(p, p.cams.wide), reveal: sz(p, p.cams.reveal)};
+    // Shorts: a tracking 9:16 camera of their own (frameShort: focus, main, replayFocus, dir, ...)
+    if (ep.format === 'short') {
+      const fs0 = pz.frameShort ?? {};
+      const q0 = pz.questionSim?.[1] ?? 0;
+      const revEnd = pz.reveal ? pz.reveal[pz.reveal.length - 1].to : q0 + 1;
+      out.camsP.track = trackPortrait(out, fs0);
+      if (fs0.revealFocus) out.camsP.trackReveal = trackPortrait(out, {...fs0, dir: fs0.revealDir ?? fs0.dir, focus: fs0.revealFocus, main: fs0.revealMain ?? fs0.revealFocus[0].split('#')[0]});
+      if (fs0.replayFocus) out.camsP.trackReplay = trackPortrait(out, {...fs0, dir: fs0.replayDir ?? fs0.revealDir ?? fs0.dir, focus: fs0.replayFocus, main: fs0.replayMain ?? fs0.replayFocus[0].split('#')[0]});
+      const first = Math.min(...out.events.map((e) => e.t));
+      const hookEnd = pz.questionSim ? q0 : pz.shortHook ?? 0.5 * first;
+      out.shortHook = Math.floor(hookEnd * 1000) / 1000;
+      const tv = out.camsP.trackReveal ?? out.camsP.track;
+      const tr = out.camsP.trackReplay ?? tv;
+      out.sizesP = {
+        hook: trackSize(out.camsP.track, 0, hookEnd),
+        question: trackSize(out.camsP.track, q0, q0),
+        reveal: trackSize(tv, q0, revEnd),
+        replay: pz.replay ? trackSize(tr, pz.replay.from, pz.replay.to) : null,
+        main: out.camsP.track.main,
+      };
+    }
   }
   fs.writeFileSync(path.join(outDir, `${pz.id}.json`), JSON.stringify(out));
   report[pz.id] = verify;

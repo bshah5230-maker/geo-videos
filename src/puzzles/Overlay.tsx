@@ -50,7 +50,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
 
       {/* WHY panel backdrop + diagram */}
       {whyOn && dia && (
-        <div style={{position: 'absolute', right: 40, top: portrait ? 800 : 100, width: portrait ? 1000 : 900, height: portrait ? 840 : 880, background: '#ffffff', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.35, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
+        <div style={{position: 'absolute', right: 40, top: portrait ? 800 : 100, width: portrait ? 1000 : 900, height: portrait ? 840 : 880, background: '#ffffff', borderRadius: 36, boxShadow: card, opacity: interpolate(vt, [dia.from, dia.from + 0.12, dia.to - 0.25, dia.to], [0, 1, 1, 0])}}>
           {accent && <div style={{position: 'absolute', left: 0, right: 0, top: 0, height: 14, background: accent, borderRadius: '36px 36px 0 0'}} />}
           {/* diagram fills everything under the text: 840 × 570 area, scaled up from the 780 × 430 drawing */}
           <div style={{position: 'absolute', left: 30, top: portrait ? 250 : 290, width: portrait ? 940 : 840, height: portrait ? 570 : 570, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
@@ -62,7 +62,10 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
       )}
 
       {texts.map((t, i) => {
-        const {s, o} = A(vt, t.from, t.to);
+        const a = A(vt, t.from, t.to);
+        // pop: fully opaque from its first frame, with a quick scale punch (1.15 → 1)
+        const s = t.pop ? 1 + 0.6 * (1 - a.s) : a.s;
+        const o = t.pop ? interpolate(vt, [t.to - 0.22, t.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'}) : a.o;
         switch (t.kind) {
           case 'hook':
             return (
@@ -212,7 +215,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           const compact = vt >= choice.compactAt;
           const outO = interpolate(vt, [choice.to - 0.2, choice.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
           return (
-            <div style={{position: 'absolute', left: 0, right: 0, bottom: (compact ? 50 : 70) + (portrait ? 330 : 0), display: 'flex', flexDirection: portrait && !compact ? 'column' : 'row', alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : portrait ? 18 : 40, opacity: outO}}>
+            <div style={{position: 'absolute', left: 0, right: 0, bottom: (compact ? 50 : 70) + (portrait ? 330 : 0), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : portrait ? 16 : 40, opacity: outO}}>
               {choice.items.map((it, k) => {
                 const at = choice.from + 0.35 + k * 0.55;
                 if (vt < at) return null;
@@ -222,9 +225,9 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                     {it.key}
                   </div>
                 ) : (
-                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '10px 36px 10px 12px' : '16px 40px 16px 16px', minWidth: portrait ? 560 : undefined, boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
-                    <div style={{width: portrait ? 90 : 110, height: portrait ? 90 : 110, borderRadius: 55, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
-                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 64 : 78, color: INK}}>{it.label}</div>
+                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '8px 26px 8px 10px' : '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
+                    <div style={{width: portrait ? 76 : 110, height: portrait ? 76 : 110, borderRadius: 55, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 56 : 78, color: INK}}>{it.label}</div>
                   </div>
                 );
               })}

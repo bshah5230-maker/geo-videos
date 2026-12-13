@@ -144,7 +144,7 @@ const Solid: React.FC<{geo: THREE.BufferGeometry; mat: THREE.Material; bp: numbe
   );
 };
 
-export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean}> = ({sim, st, bp, trails, badges}) => {
+export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean; portrait?: boolean}> = ({sim, st, bp, trails, badges, portrait = false}) => {
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
@@ -205,7 +205,9 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
     return {objs, statics, tracks, grid, tags, markTex, ghostMat};
   }, [g]);
 
-  const ghosts = trails ? [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4] : [];
+  // Shorts: the camera is close, so a lighter, shorter trail (it must never hide the object)
+  const ghosts = trails ? (portrait ? [0.06, 0.12, 0.18, 0.24] : [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4]) : [];
+  const ghostA = portrait ? 0.16 : 0.32;
   const drawBody = (i: number, t: number, ghost?: number, key = '') => {
     poseAt(sim, i, Math.max(0, t), P, Q);
     const r = res.objs[i];
@@ -257,12 +259,22 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       {g.objects.map((o, i) => (
         <group key={`o${i}`}>
           {drawBody(i, st)}
-          {o.trail && ghosts.map((d, k) => drawBody(i, st - d, 0.32 * (1 - k / ghosts.length), `g${k}`))}
+          {o.trail &&
+            ghosts.map((d, k) => {
+              // a ghost only where the object really was earlier (never stacked on top of it at rest)
+              if (st - d < 0) return null;
+              poseAt(sim, i, st, P, Q);
+              const x = P.x, y = P.y, z = P.z;
+              poseAt(sim, i, st - d, P, Q);
+              if (Math.hypot(P.x - x, P.y - y, P.z - z) < (portrait ? 1.6 : 0.6) * (o.size?.[0] ?? 0.05)) return null;
+              return drawBody(i, st - d, ghostA * (1 - k / ghosts.length), `g${k}`);
+            })}
           {badges && res.tags[i] && o.shape !== 'compound' && o.key !== 'BOARD' && (() => {
             poseAt(sim, i, st, P, Q);
             const sz = o.size ?? [0.1];
             const h = o.shape === 'sphere' ? sz[0] : (sz[1] ?? 0.1) / 2;
-            const scale = o.tag ? Math.max(0.12, Math.min(0.2, sz[0] * 1.1)) : Math.max(0.08, Math.min(0.26, sz[0] * 1.6));
+            // Shorts: the camera is close, so letters stay modest next to their object
+            const scale = portrait ? (o.tag ? Math.min(0.12, sz[0] * 0.55) : Math.min(0.15, 0.75 * (o.shape === 'sphere' ? sz[0] : Math.min(sz[0], sz[1] ?? sz[0])))) : o.tag ? Math.max(0.12, Math.min(0.2, sz[0] * 1.1)) : Math.max(0.08, Math.min(0.26, sz[0] * 1.6));
             return (
               <sprite position={[P.x, P.y + h + scale * 0.55, P.z]} scale={o.tag ? [scale * 3.2, scale, 1] : [scale, scale, 1]} renderOrder={10}>
                 <spriteMaterial map={res.tags[i]!} transparent depthTest={false} toneMapped={false} />

@@ -70,7 +70,7 @@ export function dropPair(pz) {
   const w = world(dt);
   floor(w, 0.6, 0.35);
   const h = P.height;
-  const xs = [-0.45, 0.45];
+  const xs = [-1, 1].map((k) => k * (P.spacing ?? 0.45));
   const bodies = P.balls.map((b, i) => ball(w, {x: xs[i], y: h + b.r, r: b.r, m: b.mass, rest: 0.35}));
   const land = bodies.map(() => null);
   const rec = runRec(w, bodies, P.duration ?? 1.6, dt, (t) => bodies.forEach((b, i) => {
@@ -83,8 +83,8 @@ export function dropPair(pz) {
   return {
     out: out('drop-pair', rec, P.balls.map((b, i) => ({key: b.key, shape: 'sphere', size: [b.r], color: COL[b.key], look: b.look, tag: b.tag, trail: true})), {
       statics: [
-        ...xs.map((x) => ({shape: 'tube', size: [0.26, h + 0.6], pos: [x, (h + 0.6) / 2, 0], material: 'glass', visualOnly: true})),
-        ...xs.map((x) => ({shape: 'cylinder', size: [0.3, 0.06], pos: [x, h + 0.63, 0], color: '#22224a', visualOnly: true})),
+        ...xs.map((x) => ({shape: 'tube', size: [P.tubeR ?? 0.26, h + 0.6], pos: [x, (h + 0.6) / 2, 0], material: 'glass', visualOnly: true})),
+        ...xs.map((x) => ({shape: 'cylinder', size: [(P.tubeR ?? 0.26) + 0.04, 0.06], pos: [x, h + 0.63, 0], color: '#22224a', visualOnly: true})),
       ],
       grid: {pos: [0, 0, -0.6], w: 3.2, h: h + 1.0},
       cams: {wide: {pos: [0.2, h * 0.6, 5.2], target: [0, h * 0.5, 0], fov: 40}, push: {pos: [0.1, h * 0.55, 4.4]}, reveal: {pos: [0, h * 0.5, 4.6], target: [0, h * 0.45, 0], fov: 42},
@@ -104,7 +104,7 @@ export function dropLaunch(pz) {
   floor(w, 0.6, 0.3);
   const H = P.height;
   const r = P.r;
-  const x0 = 0.1;
+  const x0 = P.x0 ?? 0.1; // clear of the table edge by more than the ball radius
   const zs = [0.22, -0.22];
   const drop = ball(w, {x: x0, y: H + r, z: zs[0], r, m: 0.2});
   const shot = ball(w, {x: x0, y: H + r, z: zs[1], r, m: 0.2, vx: P.speed});
@@ -148,7 +148,7 @@ export function dropHeights(pz) {
   const dt = 1 / 2400;
   const w = world(dt);
   floor(w, 0.6, 0.3);
-  const xs = [-0.5, 0.5];
+  const xs = [-1, 1].map((k) => k * (P.spacing ?? 0.5));
   const r = P.r;
   const bodies = P.heights.map((h, i) => ball(w, {x: xs[i], y: h + r, r, m: 0.5}));
   const land = [null, null];
@@ -652,7 +652,7 @@ export function hingedBoard(pz) {
   w.createCollider(RAPIER.ColliderDesc.cuboid(L / 2, T / 2, W / 2).setDensity(600).setFriction(0.5), board);
   // cup (open box, light) at P.cupAt from the hinge; tee platform at the free end (stays level at the start angle)
   const cupR = P.cupR;
-  const cupH = 0.06;
+  const cupH = Math.max(0.06, 1.1 * P.r); // walls taller than the ball's radius, or it can't stay in
   const cupX = P.cupAt - L / 2;
   const wall = 0.004;
   const light = 50;

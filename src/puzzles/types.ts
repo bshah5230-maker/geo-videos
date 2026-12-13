@@ -32,6 +32,7 @@ export interface TextCue {
   to: number;
   kind: TextKind;
   text: string;
+  pop?: boolean; // full strength from its first frame (no fade-in)
 }
 
 export interface ChoiceCue {

@@ -35,15 +35,27 @@ export const runShortRules = (ep, epPath, phase, work) => {
     add('Structure', '"+1 IF YOU GOT IT"', tl.texts.some((t) => t.kind === 'score'), '');
     // the teaser shows only the next puzzle's set-up (sim time 0): no spoiler of the next answer
     const endMaps = tl.simMaps.filter((m) => m.puzzle === tl.teaser);
-    add('Structure', 'Cliffhanger shows the next puzzle without its answer', !tl.teaser || endMaps.every((m) => m.pts.every((p) => p[1] === 0)), tl.teaser ? `teaser ${tl.teaser}` : 'no teaser');
+    add('Structure', 'Cliffhanger shows the next puzzle without its answer', !tl.teaser || endMaps.every((m) => m.pts.every((p) => p[1] === (ep.teaser?.questionSim?.[1] ?? 0))), tl.teaser ? `teaser ${tl.teaser}` : 'no teaser');
     const sim = JSON.parse(fs.readFileSync(path.join(work, `${pz.id}.json`), 'utf8'));
-    // a Short fills the phone screen: 3.3% of its height is about twice the size the same object
-    // gets in the long video at 7% of a landscape player. Lower floors need a written reason.
-    const ex = pz.frameShort?.minSize;
-    const exOk = ex === undefined || (pz.frameShort?.reason && ex >= 0.02);
-    const need = ex ?? 0.033;
+    // 9:16 framing: the main object fills at least 15% of the screen height in every tracked shot
     const sz = sim.sizesP ?? {};
-    add('Structure', 'Objects big on a phone in 9:16 (≥ 3.3% of frame height ≈ 2× the long video)', exOk && sz.wide >= need && sz.reveal >= need, `question ${(sz.wide * 100).toFixed(1)}%, reveal ${(sz.reveal * 100).toFixed(1)}%${ex !== undefined ? `; allowed ${(ex * 100).toFixed(1)}% (${pz.frameShort.reason})` : ''}`);
+    const shots = ['hook', 'question', 'reveal', 'replay'].filter((k) => typeof sz[k] === 'number');
+    const low = shots.filter((k) => sz[k] < 0.15);
+    add('Structure', 'Main object ≥ 15% of screen height (opening, question, reveal, replay)', shots.length >= 3 && !low.length, `${sz.main}: ` + shots.map((k) => `${k} ${(sz[k] * 100).toFixed(0)}%`).join(', '));
+    // first second = the question at full strength over motion
+    const hk = tl.segments.find((s) => s.kind === 'hook');
+    const q0t = tl.texts.find((t) => t.kind === 'question');
+    add('Structure', 'First second: question at full strength over the set-up moving', hk && hk.from === 0 && q0t && q0t.from <= 0.001 && q0t.pop, '');
+    const hmap = tl.simMaps.find((m) => hk && m.from === hk.from && m.puzzle === pz.id);
+    const moved = hmap ? Math.max(...hmap.pts.map((p) => p[1])) : 0;
+    const first = Math.min(...sim.events.map((e) => e.t));
+    const okHook = pz.questionSim ? moved <= pz.questionSim[1] + 1e-6 : moved > 0 && moved <= 0.5 * first + 1e-6;
+    add('Structure', 'Opening motion stops before any outcome', okHook, `shows sim 0–${moved.toFixed(2)} s, first outcome ${first.toFixed(2)} s`);
+    const win = tl.texts.filter((t) => t.kind === 'winner');
+    add('Structure', 'Answer text pops in at full strength and holds ≥ 1.5 s', win.length && win.every((t) => t.pop && t.to - t.from - 0.22 >= 1.5), win.map((t) => `${(t.to - t.from).toFixed(1)} s`).join(', '));
+    const whyT = tl.texts.filter((t) => t.kind === 'why' || t.kind === 'why-real').sort((a, b) => a.from - b.from);
+    const card = tl.diagrams[0];
+    add('Structure', 'WHY card never shows empty (text with the card)', card && whyT[0] && whyT[0].from <= card.from + 0.01 && whyT.every((t) => t.pop), '');
     add('Structure', 'Max 8 words on screen', (tl.maxWords ?? 0) <= 8, `max ${tl.maxWords}`);
   }
 

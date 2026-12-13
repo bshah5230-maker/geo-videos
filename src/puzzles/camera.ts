@@ -60,6 +60,26 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
       const dx = portrait ? 0 : 0.24 * visW * why;
       return {pos: [a.pos[0] + dx, a.pos[1], a.pos[2]], target: [a.target[0] + dx, a.target[1], a.target[2]], fov: a.fov};
     };
+    // Shorts: the 9:16 tracking camera (pre-computed per sim time), WHY card time eases to the outro
+    type Track = {hz: number; fov: number; pts: number[][]};
+    const tr = (c as unknown as {track?: Track; trackReveal?: Track; trackReplay?: Track});
+    if (portrait && tr.track) {
+      const at = (k: Track, t: number): Cam => {
+        const x = Math.max(0, Math.min(k.pts.length - 1, t * k.hz));
+        const j = Math.floor(x);
+        const a = k.pts[j];
+        const b = k.pts[Math.min(k.pts.length - 1, j + 1)];
+        const q = x - j;
+        const m = a.map((v, i) => v + (b[i] - v) * q);
+        return {pos: [m[0], m[1], m[2]], target: [m[3], m[4], m[5]], fov: k.fov};
+      };
+      const rev = tr.trackReveal ?? tr.track;
+      const k = sp.shot === 'replay' ? tr.trackReplay ?? rev : ['reveal', 'realtime', 'outro'].includes(sp.shot) ? rev : tr.track;
+      const here = at(k, st);
+      if (sp.shot !== 'outro') return here;
+      const o = c.outro;
+      return {pos: L(here.pos, o.pos as V3, why), target: L(here.target, o.target as V3, why), fov: here.fov + (o.fov - here.fov) * why};
+    }
     switch (sp.shot) {
       case 'hook':
         return drift(c.hook ?? c.replay, e);

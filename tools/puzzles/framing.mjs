@@ -226,3 +226,84 @@ export const objectSizes = (sim, cam, t0 = 0, t1 = Infinity, keys = null) => {
   });
   return out;
 };
+
+// ───────────────────────── Shorts: 9:16 tracking camera ─────────────────────────
+// Not a shrunk 16:9 shot: the camera follows the puzzle's objects and is as close as it can be
+// while (1) the MAIN object is ~22% of the screen height and (2) every FOCUS object stays inside
+// the middle band (question box above, answer pills below). Pre-computed per sim time so the
+// rules gate can measure exactly what the viewer sees.
+const PORT_BAND = [-0.4, 0.48]; // screen-y band for the action (Shorts)
+const PORT_TARGET = 0.22; // main object height / screen height we aim for
+
+// focus keys: "A" = object A, "BOARD#1" = part 1 of a compound object
+const focusPoints = (sim, keys, k, extra = []) => {
+  const pts = [...extra];
+  for (const key of keys) {
+    const [name, part] = key.split('#');
+    const i = sim.objects.findIndex((o) => o.key === name);
+    if (i < 0) throw new Error(`focus: no object ${name}`);
+    const cs = cornersAt(sim, i, k);
+    pts.push(...(part === undefined ? cs : cs.slice(Number(part) * 4, Number(part) * 4 + 4)));
+  }
+  return pts;
+};
+
+const smooth = (arr, half, fn = 'avg') =>
+  arr.map((_, i) => {
+    const w = arr.slice(Math.max(0, i - half), Math.min(arr.length, i + half + 1));
+    return fn === 'max' ? Math.max(...w) : w.reduce((a, b) => a + b, 0) / w.length;
+  });
+
+export const trackPortrait = (sim, opt = {}) => {
+  const keys = opt.focus ?? sim.objects.filter((o) => !o.noSize).map((o) => o.key);
+  const mainKey = opt.main ?? keys[0].split('#')[0];
+  const main = sim.objects.find((o) => o.key === mainKey);
+  const D = objSize(main);
+  const fov = opt.fov ?? 34; // a little narrower: less near/far size distortion this close
+  const tan = Math.tan(((fov / 2) * Math.PI) / 180);
+  const dir = norm(opt.dir ?? [0.15, 0.25, 1]);
+  const {r, u} = basis({pos: dir, target: [0, 0, 0], fov});
+  const f = dir.map((v) => -v);
+  const band = opt.band ?? PORT_BAND;
+  const yc = (band[0] + band[1]) / 2;
+  const half = (band[1] - band[0]) / 2;
+  const target = opt.target ?? PORT_TARGET;
+  const aspect = 9 / 16;
+  const extra = (opt.include ?? []).map((q) => [q[0], q[1], q[2] ?? 0]);
+  const hz = 30;
+  const dur = (sim.frames - 1) / sim.hz;
+  const n = Math.floor(dur * hz) + 1;
+  const C = [];
+  const HV = [];
+  for (let j = 0; j < n; j++) {
+    const k = opt.static !== undefined ? Math.round(opt.static * sim.hz) : Math.round((j / hz) * sim.hz);
+    const pts = focusPoints(sim, keys, Math.min(sim.frames - 1, k), extra);
+    const pr = pts.map((p) => [dot(p, r), dot(p, u), dot(p, f)]);
+    const lo = [0, 1, 2].map((a) => Math.min(...pr.map((q) => q[a])));
+    const hi = [0, 1, 2].map((a) => Math.max(...pr.map((q) => q[a])));
+    C.push([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]);
+    HV.push(Math.max(D / target, (hi[1] - lo[1]) / (half * 0.92), (hi[0] - lo[0]) / (aspect * 0.9)));
+  }
+  // no zoom jitter: widen early (moving max), then ease (moving average); centre eased too
+  const hv = smooth(smooth(HV, 9, 'max'), 9);
+  const cs = [0, 1, 2].map((a) => smooth(C.map((c) => c[a]), 6));
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  const pts = hv.map((H, j) => {
+    const cr = cs[0][j];
+    const cu = cs[1][j] - yc * H / 2; // slide so the action sits in the band
+    const cf = cs[2][j];
+    const t = [0, 1, 2].map((a) => cr * r[a] + cu * u[a] + cf * f[a]);
+    const d = H / (2 * tan);
+    return [...[0, 1, 2].map((a) => r3(t[a] + dir[a] * d)), ...t.map(r3)];
+  });
+  return {hz, fov, pts, hv: hv.map(r3), D: r3(D), main: mainKey};
+};
+
+// main object size (fraction of screen height) over sim window [t0, t1] of a track
+export const trackSize = (tr, t0 = 0, t1 = Infinity) => {
+  const j0 = Math.max(0, Math.floor(t0 * tr.hz));
+  const j1 = Math.min(tr.hv.length - 1, Math.ceil(Math.min(t1, 1e6) * tr.hz));
+  let m = Infinity;
+  for (let j = j0; j <= j1; j++) m = Math.min(m, tr.D / tr.hv[j]);
+  return m;
+};

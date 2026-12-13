@@ -32,8 +32,11 @@ ep.puzzles.forEach((pz, i) => {
   const lines = ep.shortsEnd?.[pz.id] ?? (last ? [`${N - 1} MORE IN THE FULL VIDEO`, `CAN YOU BEAT #1–#${N - 1}?`] : [`NEXT IN THE FULL VIDEO:`, nextQ]);
   if (lines.some((l) => words(l) > 8)) throw new Error(`${pz.id}: end line over 8 words`);
   const act = actOf(pz.id);
-  const {realtime, ...p} = pz; // Shorts skip the real-speed pass
+  const {realtime, ...p0} = pz; // Shorts skip the real-speed pass
   void realtime;
+  // paramsShort: same physics, laid out / sized for a 9:16 close camera (verified like the original)
+  const forShort = (z) => ({...z, params: {...z.params, ...(z.paramsShort ?? {})}, ...(z.revealShort ? {reveal: z.revealShort} : {}), ...(z.replayShort ? {replay: z.replayShort} : {})});
+  const p = forShort(p0);
   const short = {
     id: `${ep.id}s${n}`,
     format: 'short',
@@ -44,9 +47,9 @@ ep.puzzles.forEach((pz, i) => {
     choiceColors: ep.choiceColors,
     fps: ep.fps ?? 30,
     music: {...(ep.music ?? {}), seed: (ep.music?.seed ?? 1) * 100 + n},
-    timing: {question: 2.6, question2: 2.4, setup: 0, choices: 3.6, pause: 3.7, winner: 2.6, whyLine: 2.8, whyIntro: 0.3, score: 2.2, endLine: 2.5, ...(ep.shortsTiming ?? {})},
+    timing: {shortHook: 1.8, question: 2.2, question2: 1.4, setup: 0, choices: 3.6, pause: 3.7, winner: 2.6, whyLine: 2.8, whyIntro: 0.3, score: 2.2, endLine: 2.5, ...(ep.shortsTiming ?? {})},
     puzzles: [{...p, tag: last ? 'FINAL BOSS' : `PUZZLE ${n}/${N}`}],
-    teaser: {...next, id: `${next.id}t`},
+    teaser: {...forShort(next), id: `${next.id}t`},
     end: {lines},
   };
   fs.writeFileSync(path.join(out, `${short.id}.json`), JSON.stringify(short, null, 1));

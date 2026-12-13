@@ -125,7 +125,8 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
   const pz = ep.tl.puzzles.find((p) => p.id === puzzle)!;
   const portrait = height > width;
   const cam = cameraAt(ep.tl, ep.sims, vt, puzzle, st, portrait);
-  const badges = ['question', 'choices', 'pause', 'reveal'].includes(seg.kind);
+  // Shorts: letters on the objects while choosing only (the reveal stays clean, chips stay at the bottom)
+  const badges = ['question', 'choices', 'pause', ...(height > width ? [] : ['reveal'])].includes(seg.kind);
   const gsim = sim as unknown as {generic?: boolean; grid?: {pos: number[]; w: number; h: number}};
   // blueprint draw-on during the promise intro: lines first, then the set fills in
   const bp = seg.kind === 'promise' ? 1 - Math.min(1, Math.max(0, (vt - seg.from) / (seg.to - seg.from) - 0.35) / 0.45) : 0;
@@ -155,7 +156,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
-        {gsim.generic && <GenericScene sim={sim} st={st} bp={bp} trails={trails} badges={badges} />}
+        {gsim.generic && <GenericScene sim={sim} st={st} bp={bp} trails={trails} badges={badges} portrait={height > width} />}
         <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />
         <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />
         {fx && <Fx replay={seg.kind === 'replay'} bloom={0.25} threshold={0.985} vignette={0.18} replayVignette={0.4} />}
