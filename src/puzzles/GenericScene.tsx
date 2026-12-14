@@ -144,7 +144,7 @@ const Solid: React.FC<{geo: THREE.BufferGeometry; mat: THREE.Material; bp: numbe
   );
 };
 
-export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean; portrait?: boolean}> = ({sim, st, bp, trails, badges, portrait = false}) => {
+export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = []}) => {
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
@@ -229,11 +229,11 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       {res.grid && (
         <mesh position={[res.grid.pos[0], res.grid.pos[1] + res.grid.h / 2, res.grid.pos[2]]}>
           <planeGeometry args={[res.grid.w, res.grid.h]} />
-          <meshBasicMaterial map={res.grid.tex} transparent opacity={0.9 * (1 - bp * 0.4)} toneMapped={false} depthWrite={false} />
+          <meshBasicMaterial map={res.grid.tex} transparent opacity={0.9 * gridAlpha * (1 - bp * 0.4)} toneMapped={false} depthWrite={false} />
         </mesh>
       )}
       {res.statics.map(({s, geo, mat}, k) =>
-        s.hideAfter !== undefined && st > s.hideAfter ? null : (
+        (s.hideAfter !== undefined && st > s.hideAfter) || hideShapes.includes(s.shape) ? null : (
           <Solid key={`s${k}`} geo={geo} mat={mat} bp={bp} position={s.pos} rotation={s.rot} />
         ),
       )}
@@ -245,7 +245,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
           ))}
         </group>
       ))}
-      {(g.marks ?? []).map((m, k) => (
+      {(marks ? g.marks ?? [] : []).map((m, k) => (
         <group key={`m${k}`}>
           <mesh position={[res.grid ? res.grid.pos[0] : 0, m.y, (res.grid?.pos[2] ?? -0.5) + 0.01]}>
             <planeGeometry args={[res.grid?.w ?? 3, 0.012]} />

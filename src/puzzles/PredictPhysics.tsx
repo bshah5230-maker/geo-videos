@@ -16,12 +16,14 @@ import {GenericScene} from './GenericScene';
 import {Overlay} from './Overlay';
 import {FxEvent, Particles} from './Particles';
 
-export type PredictProps = {data: string; fps: number; durationSec: number; fx?: boolean; portrait?: boolean};
+// thumb: a still of one puzzle at sim time st from a chosen camera, scene only (text is added later)
+export type Thumb = {puzzle: string; st: number; cam: {pos: [number, number, number]; target: [number, number, number]; fov: number}; gridAlpha?: number; trails?: boolean; top?: string; horizon?: string; floor?: string; exposure?: number; hideShapes?: string[]};
+export type PredictProps = {data: string; fps: number; durationSec: number; fx?: boolean; portrait?: boolean; thumb?: Thumb; width?: number; height?: number};
 export const calculatePredictMetadata: CalculateMetadataFunction<PredictProps> = ({props}) => ({
   fps: props.fps,
   durationInFrames: Math.round(props.durationSec * props.fps),
-  width: props.portrait ? 1080 : 1920,
-  height: props.portrait ? 1920 : 1080,
+  width: props.width ?? (props.portrait ? 1080 : 1920),
+  height: props.height ?? (props.portrait ? 1920 : 1080),
 });
 
 const CameraRig: React.FC<{cam: Cam}> = ({cam}) => {
@@ -82,7 +84,7 @@ const Lights: React.FC<{c: [number, number, number]; s: number; keyC?: string; r
   </>
 );
 
-export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
+export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb}) => {
   const frame = useCurrentFrame();
   const {fps, width, height} = useVideoConfig();
   const ep = useEpisode(data);
@@ -120,17 +122,19 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
 
   const vt = frame / fps;
   const seg = segmentAt(ep.tl, vt);
-  const {puzzle, st} = simAt(ep.tl, vt);
+  const at0 = simAt(ep.tl, vt);
+  const puzzle = thumb?.puzzle ?? at0.puzzle;
+  const st = thumb?.st ?? at0.st;
   const sim = ep.sims[puzzle];
   const pz = ep.tl.puzzles.find((p) => p.id === puzzle)!;
   const portrait = height > width;
-  const cam = cameraAt(ep.tl, ep.sims, vt, puzzle, st, portrait);
+  const cam = thumb ? thumb.cam : cameraAt(ep.tl, ep.sims, vt, puzzle, st, portrait);
   // Shorts: letters on the objects while choosing only (the reveal stays clean, chips stay at the bottom)
   const badges = ['question', 'choices', 'pause', ...(height > width ? [] : ['reveal'])].includes(seg.kind);
   const gsim = sim as unknown as {generic?: boolean; grid?: {pos: number[]; w: number; h: number}};
   // blueprint draw-on during the promise intro: lines first, then the set fills in
   const bp = seg.kind === 'promise' ? 1 - Math.min(1, Math.max(0, (vt - seg.from) / (seg.to - seg.from) - 0.35) / 0.45) : 0;
-  const trails = ['reveal', 'replay', 'hook'].includes(seg.kind);
+  const trails = thumb ? !!thumb.trails : ['reveal', 'replay', 'hook'].includes(seg.kind);
   const light: [[number, number, number], number] = gsim.generic && gsim.grid
     ? [[gsim.grid.pos[0], gsim.grid.h * 0.3, 0], Math.max(gsim.grid.w, gsim.grid.h) * 0.75]
     : sim.sim === 'roll-race' ? [[0, 0.3, 3.3], 5] : sim.sim === 'track-race' ? [[0, 0.8, 2.2], 4] : [[5.5, 0.5, 0], 8];
@@ -140,28 +144,28 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true}) => {
   const pIdx = ep.tl.puzzles.findIndex((p) => p.id === puzzle);
   const act = [...acts].reverse().find((a) => ep.tl.puzzles.findIndex((p) => p.id === a.from) <= pIdx);
   const mix = (a: string, b: string | undefined, k: number) => (b ? '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString() : a);
-  const bTop = mix(ep.tl.studio.top, act?.tint, 0.45);
-  const bHor = mix(ep.tl.studio.horizon, act?.tint, 0.3);
+  const bTop = thumb?.top ?? mix(ep.tl.studio.top, act?.tint, 0.45);
+  const bHor = thumb?.horizon ?? mix(ep.tl.studio.horizon, act?.tint, 0.3);
   return (
     <AbsoluteFill style={{background: bHor}}>
-      <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.0}}>
+      <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: thumb?.exposure ?? 1.0}}>
         <CameraRig cam={cam} />
         <Backdrop top={bTop} horizon={bHor} />
         <fog attach="fog" args={[bHor, 14, 70]} />
         <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.001, 0]} receiveShadow>
           <planeGeometry args={[300, 300]} />
-          <meshStandardMaterial color={ep.tl.studio.floor} roughness={0.9} />
+          <meshStandardMaterial color={thumb?.floor ?? ep.tl.studio.floor} roughness={0.9} />
         </mesh>
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
-        {gsim.generic && <GenericScene sim={sim} st={st} bp={bp} trails={trails} badges={badges} portrait={height > width} />}
-        <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />
-        <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />
+        {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb ? false : badges} portrait={height > width} gridAlpha={thumb?.gridAlpha ?? 1} marks={!thumb} hideShapes={thumb?.hideShapes} />}
+        {!thumb && <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />}
+        {!thumb && <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />}
         {fx && <Fx replay={seg.kind === 'replay'} bloom={0.25} threshold={0.985} vignette={0.18} replayVignette={0.4} />}
       </ThreeCanvas>
-      <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} accent={act?.accent} portrait={portrait} />
+      {!thumb && <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} accent={act?.accent} portrait={portrait} />}
     </AbsoluteFill>
   );
 };
