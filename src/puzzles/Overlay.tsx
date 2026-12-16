@@ -217,7 +217,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           return (
             <div style={{position: 'absolute', left: 0, right: 0, bottom: (compact ? 50 : 70) + (portrait ? 330 : 0), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : portrait ? 16 : 40, opacity: outO}}>
               {choice.items.map((it, k) => {
-                const at = choice.from + 0.35 + k * 0.55;
+                const at = choice.from + 0.35 + k * ((choice as {step?: number}).step ?? 0.55);
                 if (vt < at) return null;
                 const s = spring({frame: Math.round((vt - at) * fps), fps, config: {damping: 11, stiffness: 190}});
                 return compact ? (

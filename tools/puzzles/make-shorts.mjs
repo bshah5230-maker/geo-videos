@@ -52,6 +52,21 @@ ep.puzzles.forEach((pz, i) => {
     teaser: {...forShort(next), id: `${next.id}t`},
     end: {lines},
   };
+  // tight pacing test (episode.shortsTight[puzzle id]): shorter text, faster beats, 15–22 s
+  const tight = ep.shortsTight?.[pz.id];
+  if (tight) {
+    const z = short.puzzles[0];
+    if (tight.question) z.question = tight.question;
+    if (tight.why) z.why = tight.why;
+    if (tight.realWorld) z.realWorld = tight.realWorld;
+    if (tight.winner) z.winner = tight.winner;
+    if (tight.reveal) z.reveal = tight.reveal;
+    if (tight.replay) z.replay = tight.replay;
+    if (tight.end) short.end = {lines: tight.end};
+    short.timing = {...short.timing, ...(tight.timing ?? {})};
+    short.lengthRange = tight.lengthRange ?? [15, 22];
+    short.pacing = 'tight';
+  }
   fs.writeFileSync(path.join(out, `${short.id}.json`), JSON.stringify(short, null, 1));
   console.log(`${short.id}: ${pz.id} → teaser ${next.id}`);
 });

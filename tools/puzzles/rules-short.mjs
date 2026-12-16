@@ -18,7 +18,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
   const others = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && path.join(dir, f) !== epPath).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
   const dup = others.filter((o) => o.puzzles?.[0]?.key === pz.key).map((o) => o.id);
   add('Short', 'Each Short is a different puzzle', !dup.length, dup.length ? `same puzzle as ${dup.join(', ')}` : 'unique');
-  add('Puzzles', 'Real "why" (3 lines) + real-world example + diagram', pz.why?.length === 3 && pz.realWorld && pz.diagram, '');
+  add('Puzzles', 'Real "why" (principle line(s)) + real-world example + diagram', (ep.pacing === 'tight' ? pz.why?.length >= 1 : pz.why?.length === 3) && pz.realWorld && pz.diagram, `${pz.why?.length} line(s)`);
   add('Puzzles', 'Source cited', pz.sources?.some((s) => /^https?:\/\//.test(s.url ?? '')), '');
   add('Short', 'Ends on a cliffhanger that points to the full video', (ep.end?.lines ?? []).some((l) => /FULL VIDEO/i.test(l)), (ep.end?.lines ?? []).join(' / '));
 
@@ -26,7 +26,8 @@ export const runShortRules = (ep, epPath, phase, work) => {
     const tl = JSON.parse(fs.readFileSync(path.join(work, 'timeline.json'), 'utf8'));
     const ver = JSON.parse(fs.readFileSync(path.join(work, 'verify.json'), 'utf8'));
     add('Physics', 'Simulated result matches theory', Object.values(ver).every((v) => v.pass), `${Object.keys(ver).length} sims`);
-    add('Structure', 'Length 30–50 s', tl.duration >= 30 && tl.duration <= 50, `${tl.duration.toFixed(1)} s`);
+    const [lo, hi] = ep.lengthRange ?? [30, 50];
+    add('Structure', `Length ${lo}–${hi} s`, tl.duration >= lo && tl.duration <= hi, `${tl.duration.toFixed(1)} s`);
     const q = tl.texts.find((t) => t.kind === 'question');
     add('Structure', 'Question on screen within the first second (hook)', q && q.from <= 1, q ? `${q.from}s` : 'none');
     const r = tl.segments.find((s) => s.kind === 'reveal');

@@ -36,6 +36,7 @@ export interface TextCue {
 }
 
 export interface ChoiceCue {
+  step?: number; // seconds between answer pills popping in
   from: number;
   to: number;
   puzzle: string;

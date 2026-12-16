@@ -118,15 +118,19 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   // CHOICES
   const cs = seg('choices', T.choices, pz.id, n);
   simStatic(cs, pz.id, q0);
-  pz.choices.forEach((_: unknown, k: number) => tl.sfx.push({t: cs.from + 0.35 + k * 0.55, type: 'pop'}));
+  // pills pop in one after another; in a tight Short all of them are up for at least ~1 s
+  const cstep = Math.min(0.55, (T.choices - 1.35) / Math.max(1, pz.choices.length - 1));
+  pz.choices.forEach((_: unknown, k: number) => tl.sfx.push({t: cs.from + 0.35 + k * cstep, type: 'pop'}));
   // PAUSE + 3-2-1
   const ps = seg('pause', T.pause, pz.id, n);
   simStatic(ps, pz.id, q0);
   text(ps.from + 0.1, ps.to - 0.1, 'pause', 'PAUSE AND PICK!');
   tl.sfx.push({t: ps.from + 0.1, type: 'pop', gain: 0.8});
   [3, 2, 1].forEach((k, j) => {
-    tl.countdown.push({t: r3(ps.from + 0.7 + j), n: k});
-    tl.sfx.push({t: ps.from + 0.7 + j, type: 'tick'});
+    // 3-2-1 spread over the pause (1 s apart normally; faster in tight Shorts)
+    const step = Math.min(1, (T.pause - 0.75) / 3);
+    tl.countdown.push({t: r3(ps.from + 0.7 + j * step), n: k});
+    tl.sfx.push({t: ps.from + 0.7 + j * step, type: 'tick'});
   });
   // REVEAL (slow-mo, warp segments)
   const pts: [number, number][] = [];
@@ -188,7 +192,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   tl.sfx.push({t: ss.from + 0.25, type: 'coin'});
   // choices stay on screen from the choice segment until the winner card goes
   // full cards while choosing; letter badges only from the pause until the winner card
-  tl.choices.push({from: cs.from, to: ws.from, compactAt: ps.from, puzzle: pz.id, items: pz.choices.map((c: {key: string; label: string}) => ({...c, color: colors[c.key]})), answer: pz.answer, revealAt: ws.from} as ChoiceCue);
+  tl.choices.push({from: cs.from, to: ws.from, compactAt: ps.from, puzzle: pz.id, items: pz.choices.map((c: {key: string; label: string}) => ({...c, color: colors[c.key]})), answer: pz.answer, revealAt: ws.from, step: r3(cstep)} as ChoiceCue);
   if (ep.format !== 'short') tl.chips.push({from: r3(cs.from), to: r3(t), text: `${n}/${ep.puzzles.length}`});
   void chipStart;
   if (ep.halfway && n === ep.halfway.after) {
@@ -233,7 +237,7 @@ tl.duration = r3(t);
 
 // ---------------------------------------------------------------- 8-word check (every frame)
 const choiceWords = (c: ChoiceCue, vt: number) =>
-  c.items.reduce((s, it, k) => s + (vt >= c.compactAt ? 1 : vt >= c.from + 0.35 + k * 0.55 ? countWords(`${it.key} ${it.label}`) : 0), 0);
+  c.items.reduce((s, it, k) => s + (vt >= c.compactAt ? 1 : vt >= c.from + 0.35 + k * (c.step ?? 0.55) ? countWords(`${it.key} ${it.label}`) : 0), 0);
 let worst = {vt: 0, words: 0, what: ''};
 for (let f = 0; f < tl.duration * tl.fps; f++) {
   const vt = f / tl.fps;
