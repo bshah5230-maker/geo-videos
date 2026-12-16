@@ -195,7 +195,7 @@ export function stackBounce(pz) {
   w.createCollider(RAPIER.ColliderDesc.cuboid(15, 0.5, 15).setTranslation(-15, -0.5, 0).setRestitution(P.eFloor).setRestitutionCombineRule(MAX).setFriction(0));
   w.createCollider(RAPIER.ColliderDesc.cuboid(15, 0.5, 15).setTranslation(15, -0.5, 0).setRestitution(P.eSmallFloor).setRestitutionCombineRule(MAX).setFriction(0));
   const {M, R, m, r, h, gap} = P;
-  const xs = [-0.45, 0.45];
+  const xs = [-1, 1].map((k) => k * (P.spacing ?? 0.45)); // stacked pair | same small ball alone
   const big = ball(w, {x: xs[0], y: h + R, r: R, m: M, rest: P.eBalls, restRule: MIN, fric: 0, ccd: true});
   const small = ball(w, {x: xs[0], y: h + 2 * R + gap + r, r, m, rest: P.eBalls, restRule: MIN, fric: 0, ccd: true});
   // reference: the same small ball dropped alone (its own floor bounciness)

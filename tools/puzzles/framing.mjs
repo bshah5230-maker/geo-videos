@@ -276,7 +276,8 @@ export const trackPortrait = (sim, opt = {}) => {
   const C = [];
   const HV = [];
   for (let j = 0; j < n; j++) {
-    const k = opt.static !== undefined ? Math.round(opt.static * sim.hz) : Math.round((j / hz) * sim.hz);
+    // until: this track is only used up to that sim time (question/opening), so later spread is ignored
+    const k = opt.static !== undefined ? Math.round(opt.static * sim.hz) : Math.round(Math.min(j / hz, opt.until ?? Infinity) * sim.hz);
     const pts = focusPoints(sim, keys, Math.min(sim.frames - 1, k), extra);
     const pr = pts.map((p) => [dot(p, r), dot(p, u), dot(p, f)]);
     const lo = [0, 1, 2].map((a) => Math.min(...pr.map((q) => q[a])));
