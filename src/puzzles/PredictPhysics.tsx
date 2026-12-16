@@ -157,8 +157,8 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
           <planeGeometry args={[300, 300]} />
           <meshStandardMaterial color={thumb?.floor ?? ep.tl.studio.floor} roughness={0.9} />
         </mesh>
-        {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
-        {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges} />}
+        {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
+        {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
         {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb ? false : badges} portrait={height > width} gridAlpha={thumb?.gridAlpha ?? 1} marks={!thumb} hideShapes={thumb?.hideShapes} />}
         {!thumb && <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />}
