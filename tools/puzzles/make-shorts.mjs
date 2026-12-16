@@ -59,6 +59,7 @@ ep.puzzles.forEach((pz, i) => {
     if (tight.question) z.question = tight.question;
     if (tight.why) z.why = tight.why;
     if (tight.realWorld) z.realWorld = tight.realWorld;
+    if (tight.realWorld === null) delete z.realWorld; // all WHY time goes to the physics; real-world example goes in the description
     if (tight.winner) z.winner = tight.winner;
     if (tight.reveal) z.reveal = tight.reveal;
     if (tight.replay) z.replay = tight.replay;

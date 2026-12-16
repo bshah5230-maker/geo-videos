@@ -18,7 +18,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
   const others = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && path.join(dir, f) !== epPath).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
   const dup = others.filter((o) => o.puzzles?.[0]?.key === pz.key).map((o) => o.id);
   add('Short', 'Each Short is a different puzzle', !dup.length, dup.length ? `same puzzle as ${dup.join(', ')}` : 'unique');
-  add('Puzzles', 'Real "why" (principle line(s)) + real-world example + diagram', (ep.pacing === 'tight' ? pz.why?.length >= 1 : pz.why?.length === 3) && pz.realWorld && pz.diagram, `${pz.why?.length} line(s)`);
+  add('Puzzles', 'Real "why" (principle line(s)) + real-world example + diagram', (ep.pacing === 'tight' ? pz.why?.length >= 2 || (pz.why?.length >= 1 && pz.realWorld) : pz.why?.length === 3 && pz.realWorld) && pz.diagram, `${pz.why?.length} physics line(s)${pz.realWorld ? ' + real-world' : '; real-world example goes in the description'}`);
   add('Puzzles', 'Source cited', pz.sources?.some((s) => /^https?:\/\//.test(s.url ?? '')), '');
   add('Short', 'Ends on a cliffhanger that points to the full video', (ep.end?.lines ?? []).some((l) => /FULL VIDEO/i.test(l)), (ep.end?.lines ?? []).join(' / '));
 
