@@ -278,7 +278,9 @@ export const trackPortrait = (sim, opt = {}) => {
   for (let j = 0; j < n; j++) {
     // until: this track is only used up to that sim time (question/opening), so later spread is ignored
     const k = opt.static !== undefined ? Math.round(opt.static * sim.hz) : Math.round(Math.min(j / hz, opt.until ?? Infinity) * sim.hz);
-    const pts = focusPoints(sim, keys, Math.min(sim.frames - 1, k), extra);
+    // focusAfter {t, focus}: change what the camera keeps in frame at sim time t (eased by the smoothing)
+    const fk = opt.focusAfter && k / sim.hz >= opt.focusAfter.t ? opt.focusAfter.focus : keys;
+    const pts = focusPoints(sim, fk, Math.min(sim.frames - 1, k), extra);
     const pr = pts.map((p) => [dot(p, r), dot(p, u), dot(p, f)]);
     const lo = [0, 1, 2].map((a) => Math.min(...pr.map((q) => q[a])));
     const hi = [0, 1, 2].map((a) => Math.max(...pr.map((q) => q[a])));
@@ -286,8 +288,9 @@ export const trackPortrait = (sim, opt = {}) => {
     HV.push(Math.max(D / target, (hi[1] - lo[1]) / (half * 0.92), (hi[0] - lo[0]) / (aspect * 0.9)));
   }
   // no zoom jitter: widen early (moving max), then ease (moving average); centre eased too
-  const hv = smooth(smooth(HV, 9, 'max'), 9);
-  const cs = [0, 1, 2].map((a) => smooth(C.map((c) => c[a]), 6));
+  const sw = opt.smooth ?? 9; // smoothing half-window in 1/30 s samples (smaller = follows sooner)
+  const hv = smooth(smooth(HV, sw, 'max'), sw);
+  const cs = [0, 1, 2].map((a) => smooth(C.map((c) => c[a]), Math.max(2, Math.round(sw * 0.67))));
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const pts = hv.map((H, j) => {
     const cr = cs[0][j];

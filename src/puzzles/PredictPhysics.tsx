@@ -130,7 +130,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
   const portrait = height > width;
   const cam = thumb ? thumb.cam : cameraAt(ep.tl, ep.sims, vt, puzzle, st, portrait);
   // Shorts: letters on the objects while choosing only (the reveal stays clean, chips stay at the bottom)
-  const badges = ['question', 'choices', 'pause', ...(height > width ? [] : ['reveal'])].includes(seg.kind);
+  const badges: boolean | 'tags' = ['question', 'choices', 'pause', ...(height > width ? [] : ['reveal'])].includes(seg.kind) ? true : height > width && seg.kind === 'replay' ? 'tags' : false; // Shorts replay: name tags (e.g. ALONE) stay
   const gsim = sim as unknown as {generic?: boolean; grid?: {pos: number[]; w: number; h: number}};
   // blueprint draw-on during the promise intro: lines first, then the set fills in
   const bp = seg.kind === 'promise' ? 1 - Math.min(1, Math.max(0, (vt - seg.from) / (seg.to - seg.from) - 0.35) / 0.45) : 0;

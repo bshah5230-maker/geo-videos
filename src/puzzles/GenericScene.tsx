@@ -144,7 +144,7 @@ const Solid: React.FC<{geo: THREE.BufferGeometry; mat: THREE.Material; bp: numbe
   );
 };
 
-export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = []}) => {
+export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean | 'tags'; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = []}) => {
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
@@ -269,7 +269,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
               if (Math.hypot(P.x - x, P.y - y, P.z - z) < (portrait ? 1.6 : 0.6) * (o.size?.[0] ?? 0.05)) return null;
               return drawBody(i, st - d, ghostA * (1 - k / ghosts.length), `g${k}`);
             })}
-          {badges && res.tags[i] && o.shape !== 'compound' && o.key !== 'BOARD' && (() => {
+          {(badges === true || (badges === 'tags' && o.tag)) && res.tags[i] && o.shape !== 'compound' && o.key !== 'BOARD' && (() => {
             poseAt(sim, i, st, P, Q);
             const sz = o.size ?? [0.1];
             const h = o.shape === 'sphere' ? sz[0] : (sz[1] ?? 0.1) / 2;
