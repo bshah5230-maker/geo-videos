@@ -68,6 +68,23 @@ ep.puzzles.forEach((pz, i) => {
     short.lengthRange = tight.lengthRange ?? [15, 22];
     short.pacing = 'tight';
   }
+  // no "PUZZLE n/9" label on any Short (it reads as an intro; the hook must start instantly)
+  delete short.puzzles[0].tag;
+  // LOOP layout (episode.shortsLoop[puzzle id]): in motion from frame 0, centred challenge, freeze
+  // before the result → pause and pick → reveal + physics line at the very end → loops
+  const loop = ep.shortsLoop?.[pz.id];
+  if (loop) {
+    const z = short.puzzles[0];
+    z.loop = loop;
+    z.reveal = loop.reveal;
+    if (loop.frameShort) z.frameShort = {...(z.frameShort ?? {}), ...loop.frameShort};
+    short.layout = 'loop';
+    short.pacing = 'tight';
+    short.lengthRange = loop.lengthRange ?? [15, 22];
+    short.timing = {...short.timing, build: 4.4, pause: 3.75, winner: 3.4, ...(loop.timing ?? {})};
+    delete short.teaser;
+    short.end = {lines: []};
+  }
   fs.writeFileSync(path.join(out, `${short.id}.json`), JSON.stringify(short, null, 1));
   console.log(`${short.id}: ${pz.id} → teaser ${next.id}`);
 });

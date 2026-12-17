@@ -83,6 +83,15 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
             );
           case 'question':
           case 'pause':
+            if (t.center)
+              // loop Shorts: the challenge, big and dark, mid-screen, at full strength from frame 0
+              return (
+                <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: portrait ? 520 : 300, opacity: o}}>
+                  <div style={{background: 'rgba(11,10,30,0.92)', borderRadius: 34, padding: '22px 44px', boxShadow: card, maxWidth: portrait ? 1000 : 1600}}>
+                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 112 : 120, textAlign: 'center', lineHeight: 1.04, color: '#fff'}}>{t.text}</div>
+                  </div>
+                </AbsoluteFill>
+              );
             return (
               <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t.kind === 'pause' ? 120 : 150) + PT, opacity: o}}>
                 <div style={{background: t.kind === 'pause' ? YEL : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1600}}>
@@ -105,7 +114,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                 <div
                   style={{
                     fontFamily: DISPLAY,
-                    fontSize: t.kind === 'winner' ? (portrait ? 104 : 140) : portrait ? 58 : 64,
+                    fontSize: t.kind === 'winner' ? (portrait ? 104 : 140) : portrait ? 66 : 64,
                     maxWidth: maxW,
                     textAlign: 'center',
                     color: t.kind === 'winner' ? '#fff' : INK,
@@ -215,9 +224,9 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           const compact = vt >= choice.compactAt;
           const outO = interpolate(vt, [choice.to - 0.2, choice.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
           return (
-            <div style={{position: 'absolute', left: 0, right: 0, bottom: (compact ? 50 : 70) + (portrait ? 330 : 0), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : portrait ? 16 : 40, opacity: outO}}>
+            <div style={{position: 'absolute', left: 0, right: 0, ...(choice.place === 'mid' ? {top: portrait ? 600 : 380} : {bottom: (compact ? 50 : 70) + (portrait ? 330 : 0)}), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : choice.place === 'mid' ? 40 : portrait ? 16 : 40, opacity: outO}}>
               {choice.items.map((it, k) => {
-                const at = choice.from + 0.35 + k * ((choice as {step?: number}).step ?? 0.55);
+                const at = choice.from + (choice.place === 'mid' ? 0.05 : 0.35) + k * ((choice as {step?: number}).step ?? 0.55);
                 if (vt < at) return null;
                 const s = spring({frame: Math.round((vt - at) * fps), fps, config: {damping: 11, stiffness: 190}});
                 return compact ? (
@@ -226,8 +235,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                   </div>
                 ) : (
                   <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '8px 26px 8px 10px' : '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
-                    <div style={{width: portrait ? 76 : 110, height: portrait ? 76 : 110, borderRadius: 55, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
-                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 56 : 78, color: INK}}>{it.label}</div>
+                    <div style={{width: choice.place === 'mid' ? 120 : portrait ? 76 : 110, height: choice.place === 'mid' ? 120 : portrait ? 76 : 110, borderRadius: 60, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: choice.place === 'mid' ? 96 : portrait ? 56 : 78, color: INK}}>{it.label}</div>
                   </div>
                 );
               })}

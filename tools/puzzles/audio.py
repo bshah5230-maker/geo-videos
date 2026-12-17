@@ -121,8 +121,19 @@ def clack(size):
     return s / np.max(np.abs(s))
 
 
-CUES = {'whoosh': lambda: whoosh(), 'pop': pop, 'tick': tick, 'ding': ding, 'coin': coin, 'start': click, 'rewind': lambda: whoosh(0.5, True)}
-GAIN = {'whoosh': 0.9, 'pop': 0.55, 'tick': 0.7, 'ding': 0.5, 'coin': 0.5, 'start': 0.8, 'rewind': 0.8}
+def hit():
+    # frame-1 impact: deep thud + short whoosh tail
+    a = thud(1.5)
+    b = whoosh(0.35)
+    n = max(len(a), len(b))
+    s = np.zeros(n)
+    s[: len(a)] += a
+    s[: len(b)] += 0.6 * b / max(1e-9, np.max(np.abs(b)))
+    return s / np.max(np.abs(s))
+
+
+CUES = {'hit': hit, 'whoosh': lambda: whoosh(), 'pop': pop, 'tick': tick, 'ding': ding, 'coin': coin, 'start': click, 'rewind': lambda: whoosh(0.5, True)}
+GAIN = {'hit': 1.0, 'whoosh': 0.9, 'pop': 0.55, 'tick': 0.7, 'ding': 0.5, 'coin': 0.5, 'start': 0.8, 'rewind': 0.8}
 for c in tl['sfx']:
     put(CUES[c['type']](), c['t'], GAIN[c['type']] * c.get('gain', 1.0), rng.uniform(-0.2, 0.2))
 

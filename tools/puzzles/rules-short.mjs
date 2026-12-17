@@ -5,6 +5,7 @@ import path from 'node:path';
 
 export const runShortRules = (ep, epPath, phase, work) => {
   const results = [];
+  const loopL = ep.layout === 'loop';
   const add = (group, item, ok, detail = '') => results.push({group, item, ok: !!ok, detail});
   const dir = path.dirname(epPath);
   const parentPath = path.resolve(dir, '..', 'episode.json');
@@ -18,9 +19,11 @@ export const runShortRules = (ep, epPath, phase, work) => {
   const others = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && path.join(dir, f) !== epPath).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
   const dup = others.filter((o) => o.puzzles?.[0]?.key === pz.key).map((o) => o.id);
   add('Short', 'Each Short is a different puzzle', !dup.length, dup.length ? `same puzzle as ${dup.join(', ')}` : 'unique');
-  add('Puzzles', 'Real "why" (principle line(s)) + real-world example + diagram', (ep.pacing === 'tight' ? pz.why?.length >= 2 || (pz.why?.length >= 1 && pz.realWorld) : pz.why?.length === 3 && pz.realWorld) && pz.diagram, `${pz.why?.length} physics line(s)${pz.realWorld ? ' + real-world' : '; real-world example goes in the description'}`);
+  add('Puzzles', 'Real "why" (principle line(s)) + real-world example + diagram', (loopL ? !!pz.loop?.why : ep.pacing === 'tight' ? pz.why?.length >= 2 || (pz.why?.length >= 1 && pz.realWorld) : pz.why?.length === 3 && pz.realWorld) && pz.diagram, `${pz.why?.length} physics line(s)${pz.realWorld ? ' + real-world' : '; real-world example goes in the description'}`);
   add('Puzzles', 'Source cited', pz.sources?.some((s) => /^https?:\/\//.test(s.url ?? '')), '');
-  add('Short', 'Ends on a cliffhanger that points to the full video', (ep.end?.lines ?? []).some((l) => /FULL VIDEO/i.test(l)), (ep.end?.lines ?? []).join(' / '));
+  if (loopL) add('Short', 'Loop: ends on the answer (no end card), links to the full video in the description', !(ep.end?.lines ?? []).length && !ep.teaser, '');
+  else add('Short', 'Ends on a cliffhanger that points to the full video', (ep.end?.lines ?? []).some((l) => /FULL VIDEO/i.test(l)), (ep.end?.lines ?? []).join(' / '));
+  add('Short', 'No "PUZZLE n/9" label', !pz.tag, pz.tag ?? '');
 
   if (phase === 'final') {
     const tl = JSON.parse(fs.readFileSync(path.join(work, 'timeline.json'), 'utf8'));
@@ -33,7 +36,12 @@ export const runShortRules = (ep, epPath, phase, work) => {
     const r = tl.segments.find((s) => s.kind === 'reveal');
     const pause = tl.segments.find((s) => s.kind === 'pause');
     add('Structure', 'Countdown before the reveal; no answer before it ends', pause && r && pause.to <= r.from + 1e-6 && tl.checks.every((c) => c.t >= r.to), '');
-    add('Structure', '"+1 IF YOU GOT IT"', tl.texts.some((t) => t.kind === 'score'), '');
+    if (!loopL) add('Structure', '"+1 IF YOU GOT IT"', tl.texts.some((t) => t.kind === 'score'), '');
+    else {
+      const cq = tl.texts.find((t) => t.kind === 'question' && t.center);
+      add('Structure', 'Big centred challenge from frame 0; hit sound at frame 0', cq && cq.from === 0 && cq.pop && tl.sfx.some((x) => x.t === 0 && x.type === 'hit'), cq?.text ?? '');
+      add('Structure', 'Reveal is the very end (answer + physics line, then loop)', tl.segments[tl.segments.length - 1].kind === 'winner' && tl.texts.some((t) => t.kind === 'winner2'), '');
+    }
     // the teaser shows only the next puzzle's set-up (sim time 0): no spoiler of the next answer
     const endMaps = tl.simMaps.filter((m) => m.puzzle === tl.teaser);
     add('Structure', 'Cliffhanger shows the next puzzle without its answer', !tl.teaser || endMaps.every((m) => m.pts.every((p) => p[1] === (ep.teaser?.questionSim?.[1] ?? 0))), tl.teaser ? `teaser ${tl.teaser}` : 'no teaser');
@@ -50,13 +58,15 @@ export const runShortRules = (ep, epPath, phase, work) => {
     const hmap = tl.simMaps.find((m) => hk && m.from === hk.from && m.puzzle === pz.id);
     const moved = hmap ? Math.max(...hmap.pts.map((p) => p[1])) : 0;
     const first = Math.min(...sim.events.map((e) => e.t));
-    const okHook = pz.questionSim ? moved <= pz.questionSim[1] + 1e-6 : moved > 0 && moved <= 0.5 * first + 1e-6;
+    const lastEv = Math.max(...sim.events.map((e) => e.t));
+    // loop Shorts freeze just before the deciding moment (the last outcome event)
+    const okHook = loopL ? moved > 0 && moved <= lastEv - 0.05 : pz.questionSim ? moved <= pz.questionSim[1] + 1e-6 : moved > 0 && moved <= 0.5 * first + 1e-6;
     add('Structure', 'Opening motion stops before any outcome', okHook, `shows sim 0–${moved.toFixed(2)} s, first outcome ${first.toFixed(2)} s`);
     const win = tl.texts.filter((t) => t.kind === 'winner');
     add('Structure', 'Answer text pops in at full strength and holds ≥ 1.5 s', win.length && win.every((t) => t.pop && t.to - t.from - 0.22 >= 1.5), win.map((t) => `${(t.to - t.from).toFixed(1)} s`).join(', '));
     const whyT = tl.texts.filter((t) => t.kind === 'why' || t.kind === 'why-real').sort((a, b) => a.from - b.from);
     const card = tl.diagrams[0];
-    add('Structure', 'WHY card never shows empty (text with the card)', card && whyT[0] && whyT[0].from <= card.from + 0.01 && whyT.every((t) => t.pop), '');
+    if (!loopL) add('Structure', 'WHY card never shows empty (text with the card)', card && whyT[0] && whyT[0].from <= card.from + 0.01 && whyT.every((t) => t.pop), '');
     add('Structure', 'Max 8 words on screen', (tl.maxWords ?? 0) <= 8, `max ${tl.maxWords}`);
   }
 

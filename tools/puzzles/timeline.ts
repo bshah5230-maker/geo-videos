@@ -87,6 +87,47 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   pz.choices.forEach((c: {key: string}, k: number) => (colors[c.key] = COLORS[k]));
   tl.puzzles.push({id: pz.id, sim: pz.sim, answer: pz.answer, colors});
   const chipStart = t;
+  // ---------------- LOOP SHORT: in motion from frame 0 → freeze before the result → pause and
+  // pick → reveal at the very end (with the physics line) → the video loops back to frame 0
+  if (ep.layout === 'loop') {
+    const L = pz.loop; // {start, freeze, end, question, why}
+    const bs = seg('hook', T.build, pz.id, n);
+    tl.simMaps.push({from: bs.from, to: bs.to, puzzle: pz.id, pts: [[bs.from, L.start], [bs.to, L.freeze]]});
+    tl.sfx.push({t: 0, type: 'hit'}, {t: 0.02, type: 'whoosh'});
+    const ps = seg('pause', T.pause, pz.id, n);
+    simStatic(ps, pz.id, L.freeze);
+    // the challenge: big, centred, full strength from frame 0, through the build-up
+    tl.texts.push({from: 0, to: r3(bs.to), kind: 'question', text: L.question, pop: true, center: true});
+    text(ps.from, ps.to, 'pause', 'PAUSE AND PICK!', true);
+    tl.sfx.push({t: ps.from, type: 'pop', gain: 0.8});
+    const step = Math.min(1, (T.pause - 0.75) / 3);
+    [3, 2, 1].forEach((k, j) => {
+      tl.countdown.push({t: r3(ps.from + 0.7 + j * step), n: k});
+      tl.sfx.push({t: ps.from + 0.7 + j * step, type: 'tick'});
+    });
+    const pts: [number, number][] = [[r3(t), L.freeze]];
+    let st = L.freeze;
+    let vt = t;
+    for (const w of L.reveal) {
+      vt += (w.to - st) / w.speed;
+      st = w.to;
+      pts.push([r3(vt), st]);
+    }
+    const rs = seg('reveal', vt - t, pz.id, n);
+    tl.simMaps.push({from: rs.from, to: rs.to, puzzle: pz.id, pts});
+    tl.sfx.push({t: rs.from, type: 'start'});
+    text(rs.from + 0.1, rs.to, 'slowmo', 'SLOW MOTION');
+    const ws = seg('winner', T.winner, pz.id, n);
+    const settle = Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4);
+    tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.from + 0.6, settle], [ws.to, settle]]});
+    text(ws.from, ws.to, 'winner', L.answer ?? pz.winner[0], true);
+    text(ws.from + 0.6, ws.to, 'winner2', L.why, true);
+    tl.checks.push({t: r3(ws.from), puzzle: pz.id});
+    tl.sfx.push({t: ws.from, type: 'ding'});
+    const items = (L.choices ?? pz.choices).map((c: {key: string; label: string}) => ({...c, color: colors[c.key]}));
+    tl.choices.push({from: ps.from, to: r3(ws.from + 0.6), compactAt: ws.to, puzzle: pz.id, items, answer: pz.answer, revealAt: ws.from, step: 0.12, place: 'mid'} as ChoiceCue);
+    return;
+  }
   // SHORTS open on motion: the question is on screen from frame 0 over the set-up starting to move
   // (cut well before any outcome), then a quick rewind to the start for the choices
   const short = ep.format === 'short';
@@ -107,7 +148,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
   else if (pz.questionSim) tl.simMaps.push({from: qs.from, to: qs.to, puzzle: pz.id, pts: [[qs.from, pz.questionSim[0]], [qs.from + 0.3, pz.questionSim[0]], [qs.to - 0.3, q0], [qs.to, q0]]});
   else simStatic(qs, pz.id, 0);
   const q1 = hs ? hs.from : qs.from + 0.35; // first question line (Shorts: frame 0, full strength)
-  text(hs ? hs.from : qs.from + 0.1, qs.to, 'tag', pz.tag, short);
+  if (pz.tag) text(hs ? hs.from : qs.from + 0.1, qs.to, 'tag', pz.tag, short);
   if (pz.question.length === 1) text(q1, qs.to - 0.05, 'question', pz.question[0], short);
   else {
     text(q1, qs.from + T.question2 + 0.2, 'question', pz.question[0], short);
@@ -205,7 +246,9 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
 });
 
 // ---------------------------------------------------------------- end card
-if (ep.end.score) {
+if (ep.layout === 'loop') {
+  // no end card: the last frame is the answer, then the Short loops to its in-motion first frame
+} else if (ep.end.score) {
   const boss = ep.puzzles[ep.puzzles.length - 1].id;
   const parts: {text: string; kind: TextCue['kind']; dur: number}[] = [
     ...ep.end.score.map((l: string) => ({text: l, kind: 'scorecard' as const, dur: 2.2})),
@@ -254,7 +297,7 @@ for (let f = 0; f < tl.duration * tl.fps; f++) {
 // every puzzle must end with "+1 IF YOU GOT IT"
 for (const p of tl.puzzles) {
   const sc = tl.segments.find((s) => s.kind === 'score' && s.puzzle === p.id);
-  if (!sc || !tl.texts.some((x) => x.kind === 'score' && x.from >= sc.from && x.from < sc.to)) throw new Error(`puzzle ${p.id} has no +1 score card`);
+  if (ep.layout !== 'loop' && (!sc || !tl.texts.some((x) => x.kind === 'score' && x.from >= sc.from && x.from < sc.to))) throw new Error(`puzzle ${p.id} has no +1 score card`);
 }
 tl.maxWords = worst.words;
 fs.mkdirSync(path.dirname(outPath), {recursive: true});

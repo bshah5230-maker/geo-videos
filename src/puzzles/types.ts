@@ -33,9 +33,11 @@ export interface TextCue {
   kind: TextKind;
   text: string;
   pop?: boolean; // full strength from its first frame (no fade-in)
+  center?: boolean; // big challenge in the middle of the screen (loop Shorts)
 }
 
 export interface ChoiceCue {
+  place?: 'mid'; // loop Shorts: big answer pills mid-screen instead of the bottom row
   step?: number; // seconds between answer pills popping in
   from: number;
   to: number;
