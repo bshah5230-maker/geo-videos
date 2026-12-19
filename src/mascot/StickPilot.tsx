@@ -103,6 +103,14 @@ const faceTex = (face: Face) => {
         g.arc(x, Y - 4, 14, 0, Math.PI * 2);
         g.fill();
       }
+      // "!" between and above the eyes: surprise, distinct from terrified
+      g.fillStyle = '#ffd84a';
+      g.beginPath();
+      g.roundRect(256 - 9, Y - 84, 18, 52, 9);
+      g.fill();
+      g.beginPath();
+      g.arc(256, Y - 14, 10, 0, Math.PI * 2);
+      g.fill();
       break;
     case 'dizzy': // spiral eyes: comedic dizziness, never "knocked out"
       g.lineWidth = 15;
@@ -178,10 +186,21 @@ const faceTex = (face: Face) => {
         g.arc(x, Y, 46, 0, Math.PI * 2);
         g.fill();
       }
-      g.fillStyle = '#000';
-      for (const x of [L - 8, R + 8]) {
+      // trembling pupils: a solid pupil plus faint ghost copies either side
+      for (const [dx, a] of [[-11, 0.45], [11, 0.45], [0, 1]] as [number, number][]) {
+        g.fillStyle = `rgba(0,0,0,${a})`;
+        for (const x of [L - 8, R + 8]) {
+          g.beginPath();
+          g.arc(x + dx, Y + 4, 9, 0, Math.PI * 2);
+          g.fill();
+        }
+      }
+      g.fillStyle = '#9fe0ff';
+      for (const [x, y, k] of [[L - 92, Y - 30, 1], [R + 92, Y - 36, 1.1], [R + 100, Y + 22, 0.8]] as [number, number, number][]) {
         g.beginPath();
-        g.arc(x, Y + 4, 7, 0, Math.PI * 2);
+        g.moveTo(x, y - 22 * k);
+        g.quadraticCurveTo(x + 15 * k, y + 4 * k, x, y + 12 * k);
+        g.quadraticCurveTo(x - 15 * k, y + 4 * k, x, y - 22 * k);
         g.fill();
       }
       g.strokeStyle = '#fff';
