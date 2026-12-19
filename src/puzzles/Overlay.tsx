@@ -24,6 +24,11 @@ const useAnim = () => {
   };
 };
 
+const lum = (hex: string) => {
+  const n = parseInt(hex.replace('#', '').slice(0, 6), 16);
+  return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+};
+
 export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt: number; beats: number[]; accent?: string; portrait?: boolean}> = ({tl, sims, vt, beats, accent, portrait = false}) => {
   // Shorts (9:16): keep clear of YouTube's top bar, right-side buttons and bottom caption area
   const PT = portrait ? 190 : 0; // extra top offset
@@ -89,14 +94,14 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
               // loop Shorts: the challenge, big and dark, mid-screen, at full strength from frame 0
               return (
                 <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: portrait ? 520 : 300, opacity: o}}>
-                  <div style={{background: 'rgba(11,10,30,0.92)', borderRadius: 34, padding: '22px 44px', boxShadow: card, maxWidth: portrait ? 1000 : 1600}}>
-                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 112 : 120, textAlign: 'center', lineHeight: 1.04, color: '#fff'}}>{t.text}</div>
+                  <div style={hi ? {background: 'linear-gradient(180deg, rgba(14,34,58,0.86), rgba(6,16,32,0.92))', border: '3px solid rgba(120,232,255,0.55)', borderRadius: 34, padding: '22px 44px', boxShadow: '0 0 46px rgba(70,215,255,0.35), inset 0 2px 0 rgba(255,255,255,0.12)', maxWidth: 1000} : {background: 'rgba(11,10,30,0.92)', borderRadius: 34, padding: '22px 44px', boxShadow: card, maxWidth: portrait ? 1000 : 1600}}>
+                    <div style={{fontFamily: DISPLAY, fontSize: portrait ? 112 : 120, textAlign: 'center', lineHeight: 1.04, color: hi ? '#7ff3ff' : '#fff', textShadow: hi ? '0 0 22px rgba(90,230,255,0.75)' : undefined}}>{t.text}</div>
                   </div>
                 </AbsoluteFill>
               );
             return (
               <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t.kind === 'pause' ? (hi ? 0 : 120) : 150) + PT, opacity: o}}>
-                <div style={{background: t.kind === 'pause' ? YEL : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1600}}>
+                <div style={{background: t.kind === 'pause' ? (hi ? 'linear-gradient(180deg, #ffe46a, #ffc21f)' : YEL) : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: hi && t.kind === 'pause' ? '0 0 40px rgba(255,200,40,0.55), 0 6px 0 #c98a00' : card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1600}}>
                   <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'pause' ? (portrait ? 96 : 112) : portrait ? 82 : 96, textAlign: 'center', lineHeight: 1.05, color: INK}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
@@ -235,6 +240,11 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                   <div key={it.key} style={{width: 96, height: 96, borderRadius: 48, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 62, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '6px solid #fff', boxShadow: card}}>
                     {it.key}
                   </div>
+                ) : hi ? (
+                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 18, background: `linear-gradient(180deg, ${it.color}, ${it.color}cc)`, borderRadius: 30, padding: '8px 30px 8px 10px', border: '3px solid rgba(255,255,255,0.55)', boxShadow: `0 0 34px ${it.color}99, 0 6px 0 rgba(0,0,0,0.35)`, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`}}>
+                    <div style={{width: 96, height: 96, borderRadius: 60, background: 'rgba(10,20,36,0.35)', border: '3px solid rgba(255,255,255,0.6)', color: lum(it.color) > 0.6 ? INK : '#fff', fontFamily: DISPLAY, fontSize: 70, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: 78, color: lum(it.color) > 0.6 ? INK : '#fff', textShadow: lum(it.color) > 0.6 ? undefined : '0 2px 6px rgba(0,0,0,0.35)'}}>{it.label}</div>
+                  </div>
                 ) : (
                   <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '8px 26px 8px 10px' : '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
                     <div style={{width: choice.place === 'mid' ? 100 : portrait ? 76 : 110, height: choice.place === 'mid' ? 100 : portrait ? 76 : 110, borderRadius: 60, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
@@ -252,10 +262,18 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           {/* loop Shorts: a smaller ring between "PAUSE AND PICK!" and the answer pills, clear of the object */}
           <AbsoluteFill style={midLayout ? {alignItems: 'center', justifyContent: 'flex-start', paddingTop: hi ? 330 : 440} : {justifyContent: 'center', alignItems: 'center', paddingTop: 120}}>
             <div style={{position: 'relative', width: midLayout ? 260 : 460, height: midLayout ? 260 : 460}}>
-              <div style={{position: 'absolute', inset: 0}}>
-                <Lottie animationData={ring as unknown as LottieAnimationData} loop={false} />
-              </div>
-              <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: DISPLAY, fontSize: midLayout ? 120 : 210, color: '#fff'}}>{c.n}</div>
+              {hi ? (
+                <svg width={260} height={260} style={{position: 'absolute', inset: 0, overflow: 'visible', filter: 'drop-shadow(0 0 16px rgba(255,205,50,0.85))'}}>
+                  <circle cx={130} cy={130} r={104} fill="rgba(8,16,30,0.82)" />
+                  <circle cx={130} cy={130} r={112} fill="none" stroke="rgba(255,210,63,0.25)" strokeWidth={14} />
+                  <circle cx={130} cy={130} r={112} fill="none" stroke="#ffd23f" strokeWidth={14} strokeLinecap="round" strokeDasharray={2 * Math.PI * 112} strokeDashoffset={2 * Math.PI * 112 * Math.min(1, Math.max(0, (vt - c.t) / 0.95))} transform="rotate(-90 130 130)" />
+                </svg>
+              ) : (
+                <div style={{position: 'absolute', inset: 0}}>
+                  <Lottie animationData={ring as unknown as LottieAnimationData} loop={false} />
+                </div>
+              )}
+              <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: DISPLAY, fontSize: midLayout ? 120 : 210, color: '#fff', textShadow: hi ? '0 0 18px rgba(255,210,63,0.9)' : undefined}}>{c.n}</div>
             </div>
           </AbsoluteFill>
         </Sequence>

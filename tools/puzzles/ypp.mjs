@@ -91,9 +91,10 @@ export const yppChecks = (ep, epPath, {short = false} = {}) => {
 export const shortStyle = (ep) => {
   const z = ep.puzzles?.[0] ?? {};
   const f = z.frameShort ?? {};
-  const hook = ep.layout === 'loop' ? 'instant-motion-challenge' : 'motion-question-rewind';
-  const camera = f.static !== undefined ? 'locked' : f.revealFocusAfter ? 'track-switch' : f.revealFocus || f.replayFocus ? 'track-multi' : 'track';
-  const reveal = ep.layout === 'loop' ? 'freeze-pick-reveal-last' : ep.pacing === 'tight' ? 'slowmo-replay-shortwhy' : 'slowmo-replay-whycard';
+  const lk = ep.look ?? {};
+  const hook = ep.layout === 'loop' ? (lk.wide?.pullBack ? 'closeup-motion-pullback' : 'instant-motion-challenge') : 'motion-question-rewind';
+  const camera = lk.camera === 'cinematic' ? (lk.wide ? 'wide-push-orbit-cut' : 'cine-push-orbit-cut') : f.static !== undefined ? 'locked' : f.revealFocusAfter ? 'track-switch' : f.revealFocus || f.replayFocus ? 'track-multi' : 'track';
+  const reveal = ep.layout === 'loop' ? (z.loop?.replay ? 'freeze-pick-slowmo-replay' : 'freeze-pick-reveal-last') : ep.pacing === 'tight' ? 'slowmo-replay-shortwhy' : 'slowmo-replay-whycard';
   return {hook, camera, reveal, ...(ep.shortStyle ?? {})};
 };
 

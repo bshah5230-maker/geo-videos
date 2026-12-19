@@ -8,6 +8,7 @@ import React, {useMemo} from 'react';
 import {useThree} from '@react-three/fiber';
 import * as THREE from 'three';
 import {Reflector} from 'three/examples/jsm/objects/Reflector.js';
+import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export type CineLook = {
   concrete: string; // wall panels (main)
@@ -75,16 +76,29 @@ const panelTex = (base: string, seed: number) => {
   return t;
 };
 
-// floor: dark polished tiles with thin seams
+// floor: metal plates (2 x 2 per texture), brushed noise, light/dark bevel seams
 const floorTex = (base: string, seam: string) => {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const g = c.getContext('2d')!;
   g.fillStyle = base;
   g.fillRect(0, 0, 256, 256);
-  g.fillStyle = seam;
-  g.fillRect(0, 0, 256, 3);
-  g.fillRect(0, 0, 3, 256);
+  let sd = 5;
+  const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 1400; i++) {
+    g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.05)';
+    g.fillRect(rnd() * 256, rnd() * 256, 6 + rnd() * 14, 1);
+  }
+  for (const o of [0, 128]) {
+    g.fillStyle = seam;
+    g.fillRect(o, 0, 3, 256);
+    g.fillRect(0, o, 256, 3);
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    g.fillRect(o + 3, 0, 2, 256);
+    g.fillRect(0, o + 3, 256, 2);
+  }
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  for (const [x, y] of [[12, 12], [116, 12], [12, 116], [116, 116], [140, 12], [244, 12], [140, 116], [244, 116], [12, 140], [116, 140], [12, 244], [116, 244], [140, 140], [244, 140], [140, 244], [244, 244]]) g.fillRect(x - 2, y - 2, 4, 4);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -136,7 +150,7 @@ const textTex = (txt: string, fg = '#f4f7ff') => {
 export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: number; W?: number; H?: number; D?: number}> = ({look, cx, zBack, W = 46, H = 26, D = 64}) => {
   const size = useThree((s) => s.size);
   const res = useMemo(() => {
-    const std = (c: string, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({color: c, roughness: rough, metalness: metal});
+    const std = (c: string, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({color: c, roughness: rough, metalness: metal, envMapIntensity: 0.06});
     const mirror = new Reflector(new THREE.PlaneGeometry(W, D), {textureWidth: Math.round(size.width / 2), textureHeight: Math.round(size.height / 2), color: new THREE.Color('#3a4656'), clipBias: 0.003});
     // the mirror's camera is a clone of the main camera: keep it on layer 0 only (no badges in the reflection)
     const mr = mirror as unknown as {getReflectionCamera: (c: THREE.Camera) => THREE.Camera};
@@ -146,9 +160,9 @@ export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: numb
       rc.layers.set(0);
       return rc;
     };
-    const pm = (c: string, seed: number) => new THREE.MeshStandardMaterial({map: panelTex(c, seed), roughness: 0.7, metalness: 0.2, emissive: new THREE.Color(c), emissiveIntensity: 0.18});
+    const pm = (c: string, seed: number) => new THREE.MeshStandardMaterial({map: panelTex(c, seed), roughness: 0.7, metalness: 0.2, emissive: new THREE.Color(c), emissiveIntensity: 0.1});
     const ft = floorTex(look.floor, look.seam ?? '#203a52');
-    ft.repeat.set(W / 3, D / 3);
+    ft.repeat.set(W / 4, D / 4);
     const lbl = (t: string) => new THREE.MeshBasicMaterial({map: textTex(t), transparent: true, toneMapped: false, depthWrite: false});
     return {
       panelA: pm(look.concrete, 7),
@@ -156,16 +170,18 @@ export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: numb
       groove: std(look.groove, 1),
       steel: std(look.steel, 0.4, 0.75),
       grate: std('#2b3b52', 0.5, 0.6),
-      door: new THREE.MeshStandardMaterial({color: '#8a97a8', roughness: 0.45, metalness: 0.5}),
+      door: new THREE.MeshStandardMaterial({color: '#8a97a8', roughness: 0.45, metalness: 0.5, envMapIntensity: 0.2}),
       doorWin: new THREE.MeshBasicMaterial({color: new THREE.Color('#bfe6ff').multiplyScalar(0.8), toneMapped: false}),
       rail: std('#c9d3df', 0.35, 0.8),
-      floor: new THREE.MeshStandardMaterial({map: ft, roughness: 0.3, metalness: 0.2, transparent: true, opacity: 0.93}),
+      floor: new THREE.MeshStandardMaterial({map: ft, roughness: 0.3, metalness: 0.2, envMapIntensity: 0.12, transparent: true, opacity: 0.93}),
       strip: new THREE.MeshBasicMaterial({color: new THREE.Color(look.strip).multiplyScalar(0.95), toneMapped: false}),
-      ceil: new THREE.MeshBasicMaterial({color: new THREE.Color(look.ceil ?? '#dff4ff').multiplyScalar(0.9), toneMapped: false}),
+      ceil: new THREE.MeshBasicMaterial({color: new THREE.Color(look.ceil ?? '#dff4ff').multiplyScalar(0.95), toneMapped: false}),
+      lamp: new THREE.MeshBasicMaterial({color: new THREE.Color('#ffb85c').multiplyScalar(2.4), toneMapped: false}),
+      lampHood: std('#1a222c', 0.5, 0.6),
       ruler: new THREE.MeshBasicMaterial({color: new THREE.Color('#f4f7ff').multiplyScalar(0.85), toneMapped: false}),
-      hzFloor: new THREE.MeshStandardMaterial({map: hazardTex(30, 1), roughness: 0.6}),
-      hzEdge: new THREE.MeshStandardMaterial({map: hazardTex(60, 1), roughness: 0.6}),
-      hzPost: new THREE.MeshStandardMaterial({map: hazardTex(1, 6), roughness: 0.6}),
+      hzFloor: new THREE.MeshStandardMaterial({map: hazardTex(30, 1), roughness: 0.6, envMapIntensity: 0.06}),
+      hzEdge: new THREE.MeshStandardMaterial({map: hazardTex(60, 1), roughness: 0.6, envMapIntensity: 0.06}),
+      hzPost: new THREE.MeshStandardMaterial({map: hazardTex(1, 6), roughness: 0.6, envMapIntensity: 0.06}),
       labels: [5, 10, 15, 20].map((m) => ({m, mat: lbl(`${m} m`)})),
       mirror,
     };
@@ -201,9 +217,33 @@ export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: numb
     box(`fh${k}`, res.steel, [cx, H - 1, z], [W, 2, 1.0]);
     box(`fhs${k}`, res.strip, [cx, H - 2.02, z], [W - 3, 0.04, 0.12]);
   });
-  // ceiling light rows
+  // ceiling light rows (big bright panels, two per bay, in recessed dark frames)
   for (let k = 0; k < frames.length - 1; k++)
-    for (const dx of [-12, -4, 4, 12]) box(`l${k}${dx}`, res.ceil, [cx + dx, H - 0.1, zBack + (frames[k] + frames[k + 1]) / 2], [5, 0.08, 1.6]);
+    for (const dx of [-15, -7.5, 0, 7.5, 15])
+      for (const f of [0.3, 0.7]) {
+        const z = zBack + frames[k] + (frames[k + 1] - frames[k]) * f;
+        box(`lf${k}${dx}${f}`, res.groove, [cx + dx, H - 0.14, z], [4.6, 0.1, 2.6]);
+        box(`l${k}${dx}${f}`, res.ceil, [cx + dx, H - 0.2, z], [4.0, 0.04, 2.0]);
+      }
+  // steel roof trusses under each header beam: bottom chord + zig-zag diagonals
+  frames.forEach((dz, k) => {
+    const z = zBack + dz;
+    box(`tc${k}`, res.steel, [cx, H - 4.2, z], [W - 3, 0.25, 0.25]);
+    for (let x = -W / 2 + 2; x < W / 2 - 2; x += 3) {
+      const up = Math.round((x + W / 2) / 3) % 2 === 0;
+      n.push(
+        <mesh key={`td${k}${x}`} material={res.steel} position={[cx + x + 1.5, H - 3.1, z]} rotation={[0, 0, up ? 0.63 : -0.63]}>
+          <boxGeometry args={[3.7, 0.16, 0.16]} />
+        </mesh>,
+      );
+    }
+  });
+  // warm wall lamps on the back-wall columns (two heights) and on the portal columns
+  for (let i = 2; i < cols; i += 2)
+    for (const y of [4.5, 13]) {
+      box(`lh${i}${y}`, res.lampHood, [cx - W / 2 + pw * i, y + 0.25, zBack + 0.75], [0.7, 0.12, 0.5]);
+      box(`lp${i}${y}`, res.lamp, [cx - W / 2 + pw * i, y, zBack + 0.72], [0.45, 0.3, 0.2]);
+    }
   // catwalk along the back wall at 8 m: grating deck, hazard kick edge, 1.1 m railing with posts every 2 m
   const cy = 8;
   const cz = zBack + 0.2;
@@ -329,7 +369,7 @@ export const DomeMarks: React.FC<{R: number; pos: number[]; marks: {label: strin
           <group key={m.label}>
             {overlay ? (
               <mesh material={res.ringTop} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} renderOrder={1}>
-                <torusGeometry args={[rr, 0.09, 8, 160, Math.PI]} />
+                <torusGeometry args={[rr, 0.09, 8, 160, m.y > 0.85 ? Math.PI * 2 : Math.PI]} />
               </mesh>
             ) : (
               <mesh material={res.ring} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -349,7 +389,7 @@ export const DomeMarks: React.FC<{R: number; pos: number[]; marks: {label: strin
 // low-key lighting for the chamber: warm key from high side, cool rim from behind, very little fill
 export const CineLights: React.FC<{look: CineLook; c: [number, number, number]; s: number}> = ({look, c, s}) => (
   <>
-    <hemisphereLight args={[look.rim, look.groove, 0.45]} />
+    <hemisphereLight args={[look.rim, look.groove, 0.28]} />
     <spotLight
       color={look.key}
       position={[c[0] + s * 1.2, c[1] + s * 2.6, c[2] + s * 1.6]}
@@ -366,3 +406,24 @@ export const CineLights: React.FC<{look: CineLook; c: [number, number, number]; 
     <directionalLight color={look.rim} position={[c[0] - s, c[1] + s, c[2] - s * 1.5]} intensity={0.6} />
   </>
 );
+
+// soft environment reflections (a generic lit room, pre-blurred), applied ONLY to materials flagged
+// userData.env (the ball and the dome): glossy highlights there, the hall itself stays dark
+export const CineEnv: React.FC = () => {
+  const gl = useThree((st) => st.gl);
+  const scene = useThree((st) => st.scene);
+  const env = useMemo(() => {
+    const pm = new THREE.PMREMGenerator(gl);
+    const t = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+    return t;
+  }, [gl]);
+  scene.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (m && m.userData?.env && m.envMap !== env) {
+      m.envMap = env;
+      m.needsUpdate = true;
+    }
+  });
+  return null;
+};

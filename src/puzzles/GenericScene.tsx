@@ -154,6 +154,37 @@ const RIM = new THREE.ShaderMaterial({
   fragmentShader: 'uniform vec3 col; varying vec3 vN; varying vec3 vV; void main(){ float e = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0); float r = 1.0 - e; float f = pow(r, 6.0); gl_FragColor = vec4(clamp(col * f, 0.0, 4.0), 1.0); }',
 });
 
+// broad, soft fresnel layer: glassy icy look, brighter toward the edges (fake translucency, no real refraction)
+const GLASSY = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  uniforms: {col: {value: new THREE.Color('#7fe6ff').multiplyScalar(0.55)}},
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vN = normalMatrix*normal; vV = -mv.xyz; gl_Position = projectionMatrix*mv; }',
+  fragmentShader: 'uniform vec3 col; varying vec3 vN; varying vec3 vV; void main(){ float e = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0); float r = 1.0 - e; gl_FragColor = vec4(clamp(col * r * r, 0.0, 2.0), 1.0); }',
+});
+const BASE_GLOW = new THREE.MeshBasicMaterial({color: new THREE.Color('#6fe8ff').multiplyScalar(0.55), toneMapped: false}); // dim, below bloom: never draws the eye to C
+// soft round blob (radial gradient) used for the contact shadow and contact highlight
+const blobTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!;
+  const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.5, 'rgba(255,255,255,0.45)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+})();
+const CONTACT_AO = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  uniforms: {ball: {value: new THREE.Vector3()}, rb: {value: 1}},
+  vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+  fragmentShader: 'uniform vec3 ball; uniform float rb; varying vec3 vW; void main(){ float d = distance(vW, ball); float a = pow(1.0 - smoothstep(rb * 1.0, rb * 2.8, d), 1.5) * 0.72; gl_FragColor = vec4(0.0, 0.04, 0.09, a); }',
+});
+
 const RIM_BALL = RIM.clone();
 RIM_BALL.uniforms = {col: {value: new THREE.Color('#ffd6d0').multiplyScalar(3.2)}};
 
@@ -161,6 +192,9 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
+      if (o.shape === 'sphere' && cine)
+        // cinematic: plain glossy ball, soft highlights from the hall's lights (environment reflections)
+        return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({color: o.color === '#ff6b6b' ? '#d90f1a' : o.color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, emissive: new THREE.Color('#6a0008'), emissiveIntensity: 0.55, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
       if (o.shape === 'sphere') {
         const tex = o.look === 'steel' || o.look === 'foam' ? undefined : ballTex(o.look, o.color, letters ? o.key : ''); // no letter when A/B/C are answers, not objects
         return {geo: new THREE.SphereGeometry(o.size![0], 48, 32), mat: material(o, tex), parts: null};
@@ -180,7 +214,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       else geo = new THREE.SphereGeometry(s.size[0], 96, 48, 0, Math.PI * 2, 0, Math.PI / 2); // hemisphere
       let mat: THREE.Material;
       // cinematic hall: solid props become dark polished stone so the glows carry the frame
-      if (cine && s.material !== 'glass' && !s.glow) mat = new THREE.MeshPhysicalMaterial({color: '#3c9ad8', roughness: 0.55, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.75, specularIntensity: 0.35, sheen: 0.4, sheenColor: new THREE.Color('#bfefff')}); // glossy icy-blue, soft highlights (no hotspot)
+      if (cine && s.material !== 'glass' && !s.glow) mat = new THREE.MeshPhysicalMaterial({color: '#1597d4', roughness: 0.55, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.75, specularIntensity: 0.3, envMapIntensity: 0.22, sheen: 0.35, sheenColor: new THREE.Color('#9eeeff'), emissive: new THREE.Color('#06415e'), emissiveIntensity: 0.3, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters); // glossy icy-blue, soft highlights (no hotspot)
       else if (s.material === 'glass') mat = new THREE.MeshPhysicalMaterial({color: '#dff3ff', transparent: true, opacity: 0.16, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false});
       else if (s.material === 'ice') mat = new THREE.MeshPhysicalMaterial({color: s.color, roughness: 0.08, clearcoat: 1, transmission: 0.25, thickness: 0.5, transparent: true, opacity: 0.92});
       else if (s.glow) mat = new THREE.MeshBasicMaterial({color: s.color, toneMapped: false});
@@ -251,7 +285,27 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
         (s.hideAfter !== undefined && st > s.hideAfter) || hideShapes.includes(s.shape) ? null : (
           <group key={`s${k}`}>
             <Solid geo={geo} mat={mat} bp={bp} position={s.pos} rotation={s.rot} />
-            {cine && s.material !== 'glass' && !s.glow && <mesh geometry={geo} material={RIM} position={s.pos as [number, number, number]} rotation={(s.rot ?? [0, 0, 0]) as [number, number, number]} scale={1.004} />}
+            {cine && s.material !== 'glass' && !s.glow && (
+              <>
+                <mesh geometry={geo} material={RIM} position={s.pos as [number, number, number]} rotation={(s.rot ?? [0, 0, 0]) as [number, number, number]} scale={1.004} />
+                <mesh geometry={geo} material={GLASSY} position={s.pos as [number, number, number]} rotation={(s.rot ?? [0, 0, 0]) as [number, number, number]} scale={1.002} />
+                {s.shape === 'hemisphere' && (() => {
+                  // contact shadow painted ON the curved surface: darkens the dome around the ball while it touches
+                  const bi = g.objects.findIndex((o) => o.shape === 'sphere');
+                  if (bi < 0) return null;
+                  poseAt(sim, bi, st, P, Q);
+                  const rb = g.objects[bi].size?.[0] ?? 0.1;
+                  CONTACT_AO.uniforms.ball.value.set(P.x, P.y, P.z);
+                  CONTACT_AO.uniforms.rb.value = rb;
+                  return <mesh geometry={geo} material={CONTACT_AO} position={s.pos as [number, number, number]} scale={1.003} renderOrder={1} />;
+                })()}
+                {s.shape === 'hemisphere' && (
+                  <mesh material={BASE_GLOW} position={[s.pos[0], 0.06, s.pos[2]]} rotation={[Math.PI / 2, 0, 0]}>
+                    <torusGeometry args={[s.size[0] + 0.05, 0.11, 12, 200]} />
+                  </mesh>
+                )}
+              </>
+            )}
           </group>
         ),
       )}

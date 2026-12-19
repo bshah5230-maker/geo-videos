@@ -10,7 +10,7 @@ import '@fontsource/inter/700.css';
 import '@fontsource/inter/900.css';
 import {Fx} from '../show/Show';
 import {Chamber, type ChamberLook} from './Chamber';
-import {CinematicChamber, CineLights, DomeMarks, type CineLook} from './CinematicChamber';
+import {CinematicChamber, CineEnv, CineLights, DomeMarks, type CineLook} from './CinematicChamber';
 import {Trails} from './Trails';
 import {cameraAt, Cam} from './camera';
 import {segmentAt, simAt, useEpisode, poseAt} from './data';
@@ -161,6 +161,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
         <Backdrop top={bTop} horizon={bHor} />
         {!chamber && <fog attach="fog" args={[bHor, 14, 70]} />}
         {cine && <fog attach="fog" args={[look!.palette.haze, ...(look!.fog ?? [10, 45])]} />}
+        {cine && <CineEnv />}
         {cine ? <CineLights look={look!.palette} c={light[0]} s={light[1]} /> : <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />}
         {chamber && !cine && gsim.grid && <Chamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -1.8)} />}
         {cine && gsim.grid && (look!.hall ? <CinematicChamber look={look!.palette} cx={0} zBack={look!.hall.back} W={look!.hall.W} H={look!.hall.H} D={look!.hall.D} /> : <CinematicChamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -2.2)} />)}
