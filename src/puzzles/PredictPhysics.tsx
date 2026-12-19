@@ -16,6 +16,8 @@ import {cameraAt, Cam} from './camera';
 import {segmentAt, simAt, useEpisode, poseAt} from './data';
 import {Dominoes, RollRace, TrackRace} from './Scenes';
 import {GenericScene} from './GenericScene';
+import {LoopTrack, type LoopTrackData} from './LoopTrack';
+import {PilotCart, type PilotConfig} from './PilotCart';
 import {Overlay} from './Overlay';
 import {FxEvent, Particles} from './Particles';
 
@@ -164,9 +166,9 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
         {cine && <CineEnv />}
         {cine ? <CineLights look={look!.palette} c={light[0]} s={light[1]} /> : <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />}
         {chamber && !cine && gsim.grid && <Chamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -1.8)} />}
-        {cine && gsim.grid && (look!.hall ? <CinematicChamber look={look!.palette} cx={0} zBack={look!.hall.back} W={look!.hall.W} H={look!.hall.H} D={look!.hall.D} /> : <CinematicChamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -2.2)} />)}
+        {cine && gsim.grid && (look!.hall ? <CinematicChamber look={look!.palette} cx={0} zBack={look!.hall.back} W={look!.hall.W} H={look!.hall.H} D={look!.hall.D} ruler={(look!.hall as {ruler?: {x: number; z: number}}).ruler} /> : <CinematicChamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -2.2)} />)}
         {cine && look!.domeMarks && ((gsim as unknown as {statics?: {shape: string; size: number[]; pos: number[]}[]}).statics ?? []).filter((x: {shape: string}) => x.shape === 'hemisphere').map((x: {size: number[]; pos: number[]}, k: number) => <DomeMarks key={k} R={x.size[0]} pos={x.pos} marks={look!.domeMarks!} overlay={['hook', 'pause', 'question', 'choices', 'loopback'].includes(seg.kind)} />)}
-        {pathTrails && <Trails sim={sim} from={look!.trailFrom} st={st} radius={look!.trailRadius} fade={look!.trailFade} style={cine ? 'neon' : 'outlined'} />}
+        {pathTrails && <Trails sim={sim} from={look!.trailFrom} st={Math.min(st, (look as {trailUntil?: number}).trailUntil ?? Infinity)} radius={look!.trailRadius} fade={look!.trailFade} style={cine ? 'neon' : 'outlined'} />}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.003, 0]} receiveShadow visible={!chamber}>
           <planeGeometry args={[300, 300]} />
           <meshStandardMaterial color={thumb?.floor ?? ep.tl.studio.floor} roughness={0.9} />
@@ -174,6 +176,23 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
+        {gsim.generic && (sim as unknown as {loopTrack?: LoopTrackData}).loopTrack && <LoopTrack data={(sim as unknown as {loopTrack: LoopTrackData}).loopTrack} towerX={(sim as unknown as {statics: {pos: number[]}[]}).statics[0].pos[0]} />}
+        {gsim.generic &&
+          (() => {
+            // rider + cart: pose from the sim; expression from the sim's own events (never feeds back)
+            const objs = (sim as unknown as {objects: {look?: string; color?: string}[]}).objects ?? [];
+            const i = objs.findIndex((o) => o.look === 'pilot-cart');
+            const pilot = (ep.tl as unknown as {pilot?: PilotConfig}).pilot;
+            if (i < 0 || !pilot) return null;
+            const P = new THREE.Vector3();
+            const Q = new THREE.Quaternion();
+            poseAt(sim, i, Math.max(0, st), P, Q);
+            const ev = (sim as unknown as {events?: {t: number; type: string}[]}).events ?? [];
+            const tL = ev.find((e) => e.type === 'liftoff')?.t ?? Infinity;
+            const tI = ev.find((e) => e.type === 'impact')?.t ?? Infinity;
+            const phase = st >= tI ? 'after' : st >= tL ? 'air' : 'ride';
+            return <PilotCart pos={P} quat={Q} color={objs[i].color === '#ff6b6b' ? '#d90f1a' : objs[i].color ?? '#d90f1a'} pilot={pilot} phase={phase} />;
+          })()}
         {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb || cine ? false : badges} portrait={height > width} gridAlpha={chamber ? 0 : thumb?.gridAlpha ?? 1} marks={!thumb && !chamber} hideShapes={thumb?.hideShapes} letters={!(chamber && sim.objects?.length === 1)} cine={cine} />}
         {!thumb && <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />}
         {!thumb && <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />}

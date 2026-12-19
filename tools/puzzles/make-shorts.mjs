@@ -77,6 +77,15 @@ ep.puzzles.forEach((pz, i) => {
     const z = short.puzzles[0];
     z.loop = loop;
     z.reveal = loop.reveal;
+    // the Short may stage the SAME principle with its own set-up (e.g. the loop puzzle with a cart + rider)
+    if (loop.sim) {
+      z.sim = loop.sim;
+      z.params = loop.params;
+      delete z.paramsShort;
+    }
+    for (const k of ['choices', 'question', 'why']) if (loop[k] !== undefined) z[k] = loop[k];
+    if (loop.answerKey) z.answer = loop.answerKey; // loop.answer is the winner TEXT, answerKey the correct choice
+    if (loop.replay) z.replay = loop.replay; // sized + verified like any replay
     if (loop.frameShort) z.frameShort = {...(z.frameShort ?? {}), ...loop.frameShort};
     short.layout = 'loop';
     short.pacing = 'tight';

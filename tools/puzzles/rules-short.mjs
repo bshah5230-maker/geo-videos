@@ -15,6 +15,8 @@ export const runShortRules = (ep, epPath, phase, work) => {
   add('Short', 'Belongs to a long episode (links to the full video)', parent && parent.id === ep.parent, parent ? `parent ${parent.id}` : 'no parent episode.json');
   add('Short', 'Exactly one puzzle', ep.puzzles?.length === 1, `${ep.puzzles?.length ?? 0}`);
   const pz = ep.puzzles?.[0] ?? {};
+  let _simL = null;
+  const simL0 = () => (_simL ??= JSON.parse(fs.readFileSync(path.join(work, `${pz.id}.json`), 'utf8')));
   add('Short', "The puzzle is one of the long episode's puzzles", parent?.puzzles?.some((p) => p.key === pz.key), pz.key ?? '');
   // each Short is a different puzzle: no other short of this episode uses the same key
   const others = fs.readdirSync(dir).filter((f) => f.endsWith('.json') && path.join(dir, f) !== epPath).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
@@ -64,7 +66,58 @@ export const runShortRules = (ep, epPath, phase, work) => {
         add('Style', 'Trails appear only from the reveal on (never hint during question / pause)', !!rv && (tl.look?.trailFrom ?? 0) <= (pz.loop?.freeze ?? 0), 'engine draws trails in reveal / answer / end card only');
         add('Style', 'Bloom only on objects / trails, never on text', (tl.look?.bloomThreshold ?? 0) >= 1, `threshold ${tl.look?.bloomThreshold}; text is drawn outside the 3D scene`);
         const ec = tl.texts.find((t) => t.kind === 'end');
-        add('Style', '1-second end card before the loop: follow line', !!ec && /follow/i.test(ec.text) && lastSeg.kind === 'endcard', ec?.text ?? 'missing');
+        add('Style', 'Follow card before the loop (held end card, or ≤ 0.7 s over the action)', !!ec && /follow/i.test(ec.text) && (lastSeg.kind === 'endcard' || !!pz.loop?.endCardOverlay), ec?.text ?? 'missing');
+      }
+    }
+    // FIRST-SECOND + REWATCH RULES (CHANNEL-RULES, 2026-12-19): targets stayed > 40%, viewed > 100%
+    if (pz.loop) {
+      const L = pz.loop;
+      const q = tl.texts.find((x) => x.kind === 'question' && x.from <= 0.001);
+      const qWords = q ? q.text.split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length : 99;
+      add('Hook', 'Question on screen from frame 1, short (≤ 6 words), full strength', !!q && !!q.pop && qWords <= 6, q ? `"${q.text}" (${qWords} words)` : 'no question at frame 1');
+      const hit = tl.sfx.find((x) => x.t <= 0.02 && x.type === 'hit');
+      add('Hook', 'Sound hit on frame 1', !!hit, hit ? `${hit.type} at ${hit.t}s` : 'missing');
+      const rv = tl.segments.find((x) => x.kind === 'reveal');
+      const rp = tl.segments.find((x) => x.kind === 'replay');
+      const keyT = Math.min(...(simL0().events ?? []).map((e) => e.t));
+      const fullFirst = (L.reveal?.[0]?.speed ?? 0) >= 0.95 && (L.reveal?.[0]?.to ?? 0) >= keyT && !!rp && rp.from >= rv.to;
+      add('Rewatch', 'Key moment plays at FULL speed first, slow-mo replay after', fullFirst, `first reveal speed ${L.reveal?.[0]?.speed}, covers key event at ${keyT.toFixed(2)} s; replay ${rp ? `${rp.from.toFixed(1)}–${rp.to.toFixed(1)} s` : 'none'}`);
+      const ec = tl.texts.find((x) => x.kind === 'end');
+      if (ec) {
+        const dur = ec.to - ec.from;
+        const m = tl.simMaps.find((x) => x.from <= ec.from + 1e-3 && x.to >= ec.to - 1e-3);
+        const moving = !!m && m.pts[m.pts.length - 1][1] - m.pts[0][1] > 0.05;
+        add('Rewatch', 'Follow card ≤ 0.7 s, over moving action (no held still shot)', dur <= 0.71 && moving, `${dur.toFixed(2)} s, ${moving ? 'action keeps moving' : 'HELD STILL'}`);
+      }
+      if (tl.pilot) {
+        // the rider ≥ 15% of the frame height whenever in the action (the frozen wide pause is the scale shot)
+        const S = simL0();
+        const H = 1.25; // seated rider: visible height (m)
+        const frac = (track, t0, t1) => {
+          let mn = Infinity;
+          for (let j = Math.max(0, Math.floor(t0 * track.hz)); j <= Math.min(track.hv.length - 1, Math.ceil(t1 * track.hz)); j++) mn = Math.min(mn, H / track.hv[j]);
+          return mn;
+        };
+        const tr = S.camsP.track;
+        const tv = S.camsP.trackReveal ?? tr;
+        const tp = S.camsP.trackReplay ?? tv;
+        const revEnd = L.reveal[L.reveal.length - 1].to;
+        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.to) : 1, answer: frac(tv, revEnd, revEnd + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
+        const pb = tl.look?.wide?.pullBack;
+        const pbOk = !pb || pb[0] >= (tl.segments.find((x) => x.kind === 'hook')?.to ?? 0) - 1e-3;
+        add('Mascot', 'Rider ≥ 15% of frame height in every action shot (wide only while frozen)', Object.values(w).every((v) => v >= 0.15) && pbOk, Object.entries(w).map(([k, v]) => `${k} ${(v * 100).toFixed(0)}%`).join(', ') + (pbOk ? '' : ' · pull-back starts during the action'));
+        // the rider must match the LOCKED design file kept in the (private) stories repo, key for key
+        const d = tl.pilot.design ?? {};
+        const root = epPath.split(`${path.sep}stories${path.sep}`)[0];
+        const lockedPath = path.join(root, tl.pilot.lockedDesign ?? 'brand/rider/design.json');
+        let locked = null;
+        try {
+          locked = JSON.parse(fs.readFileSync(lockedPath, 'utf8')).design;
+        } catch {}
+        const diff = locked ? Object.keys(locked).filter((k) => locked[k] !== d[k]) : ['no locked design file'];
+        add('Mascot', 'Rider matches the locked design file exactly (shape colours, badge)', !diff.length, diff.length ? `differs: ${diff.join(', ')}` : path.relative(root, lockedPath));
+        const faces = Object.values(tl.pilot.poses ?? {}).map((p) => p.face);
+        add('Mascot', 'Family-friendly faces only (no knocked-out eyes)', faces.every((f) => ['neutral', 'focus', 'happy', 'think', 'shock', 'squint', 'dizzy'].includes(f)), faces.join(', '));
       }
     }
     // SEAMLESS LOOP ENDING (all Shorts): the last ~0.5 s replays the moments just before frame 0 (same
@@ -116,19 +169,36 @@ export const runShortRules = (ep, epPath, phase, work) => {
         return [(d[0] * Rt[0] + d[1] * Rt[1] + d[2] * Rt[2]) / (z * t * ar), (d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / (z * t)];
       };
       const cams = [wide, {...wide, pos: wide.pos.map((v, i) => wide.target[i] + (v - wide.target[i]) * (1 - (wide.push ?? 0.1)))}];
-      const R = dome?.size?.[0] ?? 1;
-      const c = dome?.pos ?? [0, 0, 0];
-      const rb = ball?.size?.[0] ?? 0.1;
+      // the set-up to show whole: a dome, or a loop track + its start tower (any other set-up: its statics)
+      const lt = sim.loopTrack;
+      let setPts;
+      let mainPos;
+      let mainSize;
+      if (dome) {
+        const R = dome.size[0];
+        const c = dome.pos;
+        const rb = ball?.size?.[0] ?? 0.1;
+        setPts = [[c[0] - R, c[1], c[2]], [c[0] + R, c[1], c[2]], [c[0], c[1] + R + 2 * rb, c[2]], [c[0], c[1], c[2] + R]];
+        mainPos = [c[0], c[1] + R + rb, c[2]];
+        mainSize = 2 * rb;
+      } else if (lt) {
+        const tw = (sim.statics ?? [])[0];
+        setPts = [[-lt.R, lt.R, 0], [lt.R, lt.R, 0], [0, 2 * lt.R, 0], [0, 0, 0], [tw.pos[0], lt.startSurface + 1.6, 0], [tw.pos[0], 0, 0]];
+        // the frozen moment (pause) is what the wide shot shows
+        const k = Math.round((pz.loop?.freeze ?? 0) * sim.hz) * 7;
+        mainPos = [sim.bodies[0][k], sim.bodies[0][k + 1], sim.bodies[0][k + 2]];
+        mainSize = 1.6;
+      }
       const res = cams.map((cam) => {
-        const L = proj(cam, [c[0] - R, c[1], c[2]]);
-        const Rr = proj(cam, [c[0] + R, c[1], c[2]]);
-        const T = proj(cam, [c[0], c[1] + R + 2 * rb, c[2]]);
-        const B = proj(cam, [c[0], c[1], c[2] + R]);
-        const b0 = proj(cam, [c[0], c[1] + R + rb - rb, c[2]]);
-        const b1 = proj(cam, [c[0], c[1] + R + rb + rb, c[2]]);
-        return {inFrame: [L, Rr, T, B].every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1), width: (Rr[0] - L[0]) / 2, height: (T[1] - Math.min(B[1], L[1])) / 2, ball: (b1[1] - b0[1]) / 2, ballTopPx: Math.round((1 - (b1[1] + 1) / 2) * 1920)};
+        const P = setPts.map((q) => proj(cam, q));
+        const xs = P.map((q) => q[0]);
+        const ys = P.map((q) => q[1]);
+        const b0 = proj(cam, [mainPos[0], mainPos[1] - mainSize / 2, mainPos[2]]);
+        const b1 = proj(cam, [mainPos[0], mainPos[1] + mainSize / 2, mainPos[2]]);
+        return {inFrame: P.every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1), width: (Math.max(...xs) - Math.min(...xs)) / 2, height: (Math.max(...ys) - Math.min(...ys)) / 2, ball: (b1[1] - b0[1]) / 2, ballTopPx: Math.round((1 - (b1[1] + 1) / 2) * 1920)};
       });
-      add('Structure', 'Wide shot (hook + pause): whole dome in frame, dome ≥ 60% of width, ball ≥ 3% of height', res.every((r) => r.inFrame && r.width >= 0.6 && r.ball >= 0.03), res.map((r) => `dome ${(r.width * 100).toFixed(0)}% wide ${(r.height * 100).toFixed(0)}% tall, ball ${(r.ball * 100).toFixed(1)}% tall, in frame ${r.inFrame}`).join(' → '));
+      const minBall = dome ? 0.03 : 0.015; // a rider in the scale "wow" shot may be small (rider framing rule)
+      add('Structure', `Wide shot (pause): whole set-up in frame, set-up ≥ 60% of width, main object ≥ ${(minBall * 100).toFixed(1)}% of height`, res.every((r) => r.inFrame && r.width >= 0.6 && r.ball >= minBall), res.map((r) => `set-up ${(r.width * 100).toFixed(0)}% wide ${(r.height * 100).toFixed(0)}% tall, main ${(r.ball * 100).toFixed(1)}% tall, in frame ${r.inFrame}`).join(' → '));
       const chipBottom = tl.look?.wide ? 920 : 1060; // lowest answer pill (portrait px)
       add('Layout', 'Answer chips + countdown stay above the ball in the wide shot', res.every((r) => r.ballTopPx > chipBottom + 40), res.map((r) => `ball top at ${r.ballTopPx}px`).join(' → '));
     }

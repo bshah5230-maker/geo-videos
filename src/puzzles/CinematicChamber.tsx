@@ -147,7 +147,7 @@ const textTex = (txt: string, fg = '#f4f7ff') => {
 
 // Full-scale industrial test hall, in real metres. Scale cues: a normal 2.1 m door, stairs up to a catwalk
 // with a 1.1 m railing, hazard stripes, and a height ruler marked every metre (labels every 5 m).
-export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: number; W?: number; H?: number; D?: number}> = ({look, cx, zBack, W = 46, H = 26, D = 64}) => {
+export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: number; W?: number; H?: number; D?: number; ruler?: {x: number; z: number}}> = ({look, cx, zBack, W = 46, H = 26, D = 64, ruler}) => {
   const size = useThree((s) => s.size);
   const res = useMemo(() => {
     const std = (c: string, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({color: c, roughness: rough, metalness: metal, envMapIntensity: 0.06});
@@ -289,12 +289,16 @@ export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: numb
     box(`udoors${ux}`, res.doorWin, [cx + ux, cy + 2.83, zBack + 0.15], [0.7, 0.25, 0.04]);
   }
   // height ruler on the back wall: ticks every metre, labels every 5 m
-  const rx = -16.5;
-  box('rul', res.ruler, [cx + rx, 12.5, zBack + 0.12], [0.12, 25, 0.02]);
-  for (let m = 1; m <= 25; m++) box(`rt${m}`, res.ruler, [cx + rx + (m % 5 ? 0.25 : 0.55), m, zBack + 0.12], [m % 5 ? 0.5 : 1.1, m % 5 ? 0.06 : 0.12, 0.02]);
+  // by default on the back wall; a set-piece standing far in front may put it on a post right beside the
+  // action so its marks read true at the action's depth (no perspective mismatch)
+  const rx = ruler ? ruler.x : -16.5;
+  const rz = ruler ? ruler.z : zBack + 0.12;
+  if (ruler) box('rulpost', res.steel, [cx + rx - 0.25, 12.5, rz - 0.2], [0.35, 25, 0.3]);
+  box('rul', res.ruler, [cx + rx, 12.5, rz], [0.12, 25, 0.02]);
+  for (let m = 1; m <= 25; m++) box(`rt${m}`, res.ruler, [cx + rx + (m % 5 ? 0.25 : 0.55), m, rz], [m % 5 ? 0.5 : 1.1, m % 5 ? 0.06 : 0.12, 0.02]);
   for (const {m, mat} of res.labels)
     n.push(
-      <mesh key={`rl${m}`} material={mat} position={[cx + rx + 2.2, m, zBack + 0.14]}>
+      <mesh key={`rl${m}`} material={mat} position={[cx + rx + 2.2, m, rz + 0.02]}>
         <planeGeometry args={[2.4, 1.2]} />
       </mesh>,
     );

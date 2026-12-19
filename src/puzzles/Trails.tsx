@@ -59,7 +59,7 @@ export const Trails: React.FC<{sim: SimData; from: number; st: number; radius: n
   if (st <= from + 0.01) return null;
   const out: React.ReactNode[] = [];
   objs.forEach((o, i) => {
-    if (o.noSize || o.shape !== 'sphere') return;
+    if (o.noSize || (o.shape !== 'sphere' && !(o as {trail?: boolean}).trail)) return;
     const mm = mats[o.key];
     if (style === 'outlined') {
       const c = curveOf(sim, i, from, st);

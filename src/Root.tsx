@@ -10,6 +10,7 @@ import type {TournamentProps} from './tournaments/types';
 import {ShowLab} from './show/Lab';
 import {Show, calculateShowMetadata} from './show/Show';
 import {PredictPhysics, calculatePredictMetadata} from './puzzles/PredictPhysics';
+import {PilotStill, calculatePilotMetadata, type PilotStillProps} from './mascot/PilotStill';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -75,6 +76,17 @@ export const Root: React.FC = () => (
       width={1920}
       height={1080}
       defaultProps={{data: 'ep01-sample', fps: 30, durationSec: 20, fx: true}}
+    />
+    {/* PilotStill: stills of the stick-pilot rig (design + pose passed in as props from the stories repo) */}
+    <Composition
+      id="PilotStill"
+      component={PilotStill}
+      calculateMetadata={calculatePilotMetadata}
+      durationInFrames={1}
+      fps={30}
+      width={900}
+      height={1200}
+      defaultProps={{design: {limb: '#cccccc', accent: '#888888', accentDark: '#555555', helmet: '#dddddd', strap: '#999999', visor: '#222222', eyes: '#ffffff', badge: '00'}, w: 900, h: 1200} as PilotStillProps}
     />
     <Composition id="ShowLab" component={ShowLab} durationInFrames={90} fps={30} width={1920} height={1080} defaultProps={{clip: 'Sprint_Loop' as const}} />
     {/* MapDemo: the demo story, for previewing the tool in Remotion Studio. */}

@@ -116,28 +116,37 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     const rs = seg('reveal', vt - t, pz.id, n);
     tl.simMaps.push({from: rs.from, to: rs.to, puzzle: pz.id, pts});
     tl.sfx.push({t: rs.from, type: 'start'});
-    text(rs.from + 0.1, rs.to, 'slowmo', 'SLOW MOTION');
+    // key moment at FULL speed first (rewatch rule): only a slowed reveal gets the SLOW MOTION tag
+    if (L.reveal[0].speed < 0.95) text(rs.from + 0.1, rs.to, 'slowmo', 'SLOW MOTION');
     // optional replay: a quick cut to a second angle (cinematic look), before the answer text
     if (L.replay) {
       const rp: [number, number][] = [[r3(t), L.replay.from]];
       const rpl = seg('replay', (L.replay.to - L.replay.from) / L.replay.speed, pz.id, n);
       rp.push([r3(rpl.to), L.replay.to]);
       tl.simMaps.push({from: rpl.from, to: rpl.to, puzzle: pz.id, pts: rp});
-      text(rpl.from + 0.05, rpl.to, 'replay', 'REPLAY');
+      text(rpl.from + 0.05, rpl.to, 'replay', L.replay.speed < 0.95 ? 'SLOW-MO REPLAY' : 'REPLAY');
       tl.sfx.push({t: rpl.from, type: 'whoosh', gain: 0.7});
     }
     const ws = seg('winner', T.winner, pz.id, n);
     const settle = L.winnerAt ?? Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4); // loop Shorts may hold the answer on a chosen moment
-    tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.from + 0.6, settle], [ws.to, settle]]});
-    text(ws.from, ws.to, 'winner', L.answer ?? pz.winner[0], true);
-    text(ws.from + 0.6, ws.to, 'winner2', L.why, true);
+    if (L.winnerPlay)
+      // the answer plays over live action: the sim keeps running from where the reveal stopped
+      tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.to, st + T.winner * L.winnerPlay.speed]]});
+    else tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.from + 0.6, settle], [ws.to, settle]]});
+    // with a follow card over the action, the answer lines clear out when the card comes in (≤ 8 words on screen)
+    const wEnd = L.endCard && L.endCardOverlay ? r3(ws.to - (T.endCard ?? 0.7)) : ws.to;
+    text(ws.from, wEnd, 'winner', L.answer ?? pz.winner[0], true);
+    text(ws.from + 0.6, wEnd, 'winner2', L.why, true);
     tl.checks.push({t: r3(ws.from), puzzle: pz.id});
     tl.sfx.push({t: ws.from, type: 'ding'});
     const items = (L.choices ?? pz.choices).map((c: {key: string; label: string}) => ({...c, color: colors[c.key]}));
     // pills only while picking: the reveal keeps the middle of the screen for the action
     tl.choices.push({from: ps.from, to: r3(ps.to), compactAt: ws.to, puzzle: pz.id, items, answer: pz.answer, revealAt: ws.from, step: 0.12, place: 'mid'} as ChoiceCue);
     // optional 1-second end card before the loop restarts (e.g. "Follow for a new puzzle every day")
-    if (L.endCard) {
+    if (L.endCard && L.endCardOverlay) {
+      // follow card over the moving action (rewatch rule): the last ≤ 0.7 s of the answer, no held shot
+      text(r3(ws.to - (T.endCard ?? 0.7)), ws.to, 'end', L.endCard, true);
+    } else if (L.endCard) {
       const es = seg('endcard', T.endCard ?? 1.0, pz.id, n);
       simStatic(es, pz.id, settle);
       text(es.from, es.to, 'end', L.endCard, true);
@@ -154,6 +163,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     }
     // the look's trails start where the Short's motion starts
     if (ep.look) (tl as unknown as {look: unknown}).look = {trailRadius: 0.03, bloomThreshold: 1.0, ...ep.look, trailFrom: ep.look.trailFrom ?? L.start};
+    if (L.pilot) (tl as unknown as {pilot: unknown}).pilot = L.pilot; // rider design + poses (from the private stories repo)
     return;
   }
   // SHORTS open on motion: the question is on screen from frame 0 over the set-up starting to move

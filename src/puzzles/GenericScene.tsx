@@ -214,9 +214,10 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       else geo = new THREE.SphereGeometry(s.size[0], 96, 48, 0, Math.PI * 2, 0, Math.PI / 2); // hemisphere
       let mat: THREE.Material;
       // cinematic hall: solid props become dark polished stone so the glows carry the frame
-      if (cine && s.material !== 'glass' && !s.glow) mat = new THREE.MeshPhysicalMaterial({color: '#1597d4', roughness: 0.55, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.75, specularIntensity: 0.3, envMapIntensity: 0.22, sheen: 0.35, sheenColor: new THREE.Color('#9eeeff'), emissive: new THREE.Color('#06415e'), emissiveIntensity: 0.3, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters); // glossy icy-blue, soft highlights (no hotspot)
+      if (cine && (s.shape === 'hemisphere' || s.material === 'ice')) mat = new THREE.MeshPhysicalMaterial({color: '#1597d4', roughness: 0.55, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.75, specularIntensity: 0.3, envMapIntensity: 0.22, sheen: 0.35, sheenColor: new THREE.Color('#9eeeff'), emissive: new THREE.Color('#06415e'), emissiveIntensity: 0.3, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters); // glossy icy-blue, soft highlights (no hotspot)
       else if (s.material === 'glass') mat = new THREE.MeshPhysicalMaterial({color: '#dff3ff', transparent: true, opacity: 0.16, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false});
       else if (s.material === 'ice') mat = new THREE.MeshPhysicalMaterial({color: s.color, roughness: 0.08, clearcoat: 1, transmission: 0.25, thickness: 0.5, transparent: true, opacity: 0.92});
+      else if (s.material === 'tower') mat = new THREE.MeshStandardMaterial({color: s.color ?? '#2b3b52', roughness: 0.45, metalness: 0.6});
       else if (s.glow) mat = new THREE.MeshBasicMaterial({color: s.color, toneMapped: false});
       else mat = new THREE.MeshStandardMaterial({color: s.color ?? '#ffffff', roughness: 0.55});
       return {s, geo, mat};
@@ -258,6 +259,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
   const ghosts = trails ? (portrait ? [0.06, 0.12, 0.18, 0.24] : [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4]) : [];
   const ghostA = portrait ? 0.16 : 0.32;
   const drawBody = (i: number, t: number, ghost?: number, key = '') => {
+    if ((g.objects[i] as {look?: string}).look === 'pilot-cart') return null; // drawn with its rider by PilotCart
     poseAt(sim, i, Math.max(0, t), P, Q);
     const r = res.objs[i];
     const pos = P.clone();
@@ -285,7 +287,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
         (s.hideAfter !== undefined && st > s.hideAfter) || hideShapes.includes(s.shape) ? null : (
           <group key={`s${k}`}>
             <Solid geo={geo} mat={mat} bp={bp} position={s.pos} rotation={s.rot} />
-            {cine && s.material !== 'glass' && !s.glow && (
+            {cine && (s.shape === 'hemisphere' || s.material === 'ice') && (
               <>
                 <mesh geometry={geo} material={RIM} position={s.pos as [number, number, number]} rotation={(s.rot ?? [0, 0, 0]) as [number, number, number]} scale={1.004} />
                 <mesh geometry={geo} material={GLASSY} position={s.pos as [number, number, number]} rotation={(s.rot ?? [0, 0, 0]) as [number, number, number]} scale={1.002} />

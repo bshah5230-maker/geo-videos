@@ -632,6 +632,224 @@ export function domeSlide(pz) {
   };
 }
 
+// ---------------------------------------------------------------- loop cart: will the rider make it?
+// A cart (+ rider, one rigid body, total mass m) runs down a ramp into a vertical loop. No rail lock:
+// the track can only push. Exact 1-D equation of motion along the centre-of-mass path, then free flight
+// (ballistic, spin kept) once the track would have to pull, then landing back on the track.
+// Theory (point mass, frictionless): needs a start height of the centre of mass ≥ 2.5 × loop COM radius
+// above the loop bottom; below that it leaves where cos φ = (2 − 2h/Rc)/3 (φ from the bottom).
+export function loopCart(pz) {
+  const P = pz.params;
+  const dt = 1 / 4800;
+  const every = 1 / dt / REC_HZ;
+  const R = P.R; // track radius (surface)
+  const c = P.comH; // centre of mass height above the track surface
+  const Rc = R - c; // COM radius inside the loop
+  const m = P.massCart + P.massRider; // rider included (frictionless: mass cancels, kept for honesty)
+  const a = ((P.rampDeg ?? 40) * Math.PI) / 180;
+  const rf = P.fillet ?? 4;
+  const flat = P.flat ?? 4;
+  const Hs = P.startSurface; // start: track surface height under the cart
+  const dz = P.helix ?? 2.6; // the loop's exit is offset sideways (real loops are a slight helix)
+  // ---- track surface polyline (x, y) + COM path (offset c along the inner normal), with arc length
+  const surf = [];
+  const xf = -flat; // fillet ends at (xf, 0)
+  const fcx = xf;
+  const fcy = rf; // fillet centre
+  const tx = fcx - rf * Math.sin(a);
+  const ty = fcy - rf * Math.cos(a);
+  const rampLen = (Hs - ty) / Math.sin(a);
+  const x0 = tx - rampLen * Math.cos(a);
+  const N1 = 200;
+  for (let i = 0; i <= N1; i++) {
+    const u = i / N1;
+    surf.push({x: x0 + (tx - x0) * u, y: Hs + (ty - Hs) * u, nx: Math.sin(a), ny: Math.cos(a), seg: 'ramp'});
+  }
+  for (let i = 1; i <= 60; i++) {
+    const ang = a * (1 - i / 60); // angle of the normal from vertical
+    surf.push({x: fcx - rf * Math.sin(ang), y: fcy - rf * Math.cos(ang), nx: Math.sin(ang), ny: Math.cos(ang), seg: 'fillet'});
+  }
+  for (let i = 1; i <= 40; i++) surf.push({x: xf + (0 - xf) * (i / 40), y: 0, nx: 0, ny: 1, seg: 'flat'});
+  const loopFrom = surf.length - 1;
+  // COM path of the approach (offset along the normal)
+  const path = surf.map((q) => ({x: q.x + q.nx * c, y: q.y + q.ny * c}));
+  const sArr = [0];
+  for (let i = 1; i < path.length; i++) sArr.push(sArr[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
+  const sLoop = sArr[sArr.length - 1];
+  const yStart = path[0].y; // COM start height
+  const yBottom = c; // COM height at the loop bottom
+  const hRel = yStart - yBottom;
+  const poseOnPath = (sv) => {
+    let i = 1;
+    while (i < sArr.length - 1 && sArr[i] < sv) i++;
+    const u = Math.max(0, Math.min(1, (sv - sArr[i - 1]) / (sArr[i] - sArr[i - 1])));
+    const x = path[i - 1].x + (path[i].x - path[i - 1].x) * u;
+    const y = path[i - 1].y + (path[i].y - path[i - 1].y) * u;
+    const th = Math.atan2(path[i].y - path[i - 1].y, path[i].x - path[i - 1].x);
+    return {x, y, th};
+  };
+  // ---- simulate
+  const fr = [];
+  let phase = 'approach';
+  let sPos = P.startS ?? 0.002; // released from rest a few mm down the ramp (exactly at the top it would never start)
+  let vAlong = P.startSpeed ?? 0;
+  let x = 0, y = 0, z = 0, th = 0;
+  let phi = 0, om = 0; // on the loop: angle from the bottom, angular speed
+  let vx = 0, vy = 0, vz = 0, spin = 0;
+  let leave = null, land = null, exitT = null;
+  const vzLoop = (w) => (-dz / (2 * Math.PI)) * w * 1; // helix: z per radian
+  const push = () => {
+    const q = qZ(th);
+    fr.push(r5(x), r5(y), r5(z), r5(q.x), r5(q.y), r5(q.z), r5(q.w));
+  };
+  // initial pose
+  {
+    const p0 = poseOnPath(sPos);
+    x = p0.x; y = p0.y; th = p0.th;
+  }
+  push();
+  const steps = Math.round((P.duration ?? 4) / dt);
+  const acc = (f) => -(G / Rc) * Math.sin(f);
+  for (let k = 1; k <= steps; k++) {
+    const t = k * dt;
+    if (phase === 'approach') {
+      // energy: v² = v0² + 2 g (yStart − y)  (exact for a frictionless track)
+      sPos += vAlong * dt;
+      const p0 = poseOnPath(sPos);
+      vAlong = Math.sqrt(Math.max(0, (P.startSpeed ?? 0) ** 2 + 2 * G * (yStart - p0.y)));
+      x = p0.x; y = p0.y; th = p0.th; z = 0;
+      if (sPos >= sLoop) {
+        phase = 'loop';
+        phi = (sPos - sLoop) / Rc;
+        om = vAlong / Rc;
+      }
+    } else if (phase === 'loop') {
+      // RK4 on (φ, ω): φ'' = −(g/Rc) sin φ
+      const k1t = om, k1o = acc(phi);
+      const k2t = om + 0.5 * dt * k1o, k2o = acc(phi + 0.5 * dt * k1t);
+      const k3t = om + 0.5 * dt * k2o, k3o = acc(phi + 0.5 * dt * k2t);
+      const k4t = om + dt * k3o, k4o = acc(phi + dt * k3t);
+      phi += (dt / 6) * (k1t + 2 * k2t + 2 * k3t + k4t);
+      om += (dt / 6) * (k1o + 2 * k2o + 2 * k3o + k4o);
+      x = Rc * Math.sin(phi);
+      y = R - Rc * Math.cos(phi);
+      z = (-dz * phi) / (2 * Math.PI);
+      th = phi;
+      // normal force per unit mass (track pushes towards the centre): N/m = ω²Rc + g cos φ
+      const Nm = om * om * Rc + G * Math.cos(phi);
+      if (Nm <= 0 && !leave) {
+        phase = 'air';
+        leave = {t, deg: (phi * 180) / Math.PI, x, y, N: m * Nm};
+        vx = Rc * om * Math.cos(phi);
+        vy = Rc * om * Math.sin(phi);
+        vz = vzLoop(om);
+        spin = om;
+      }
+      if (phi >= 2 * Math.PI) {
+        phase = 'exit';
+        exitT = t;
+        vx = om * Rc;
+      }
+    } else if (phase === 'air') {
+      x += vx * dt;
+      y += vy * dt - 0.5 * G * dt * dt;
+      z += vz * dt;
+      vy -= G * dt;
+      th += spin * dt;
+      const ddx = x, ddy = y - R;
+      const d = Math.hypot(ddx, ddy);
+      if (d >= Rc) {
+        // lands back on the inside of the loop: inelastic hit (soft bumpers), keeps its tangential speed
+        const nx = ddx / d, ny = ddy / d;
+        const vn = vx * nx + vy * ny;
+        const vtx = vx - vn * nx, vty = vy - vn * ny;
+        let f = Math.atan2(ddx, -ddy);
+        if (f < 0) f += 2 * Math.PI;
+        // tangential direction of increasing φ: (cos φ, sin φ)
+        const vt = vtx * Math.cos(f) + vty * Math.sin(f);
+        phi = f;
+        om = vt / Rc;
+        land = {t, deg: (f * 180) / Math.PI, x, y, vn: Math.abs(vn)};
+        phase = 'reloop';
+        x = Rc * Math.sin(phi);
+        y = R - Rc * Math.cos(phi);
+      }
+    } else if (phase === 'reloop') {
+      const k1t = om, k1o = acc(phi);
+      const k2t = om + 0.5 * dt * k1o, k2o = acc(phi + 0.5 * dt * k1t);
+      const k3t = om + 0.5 * dt * k2o, k3o = acc(phi + 0.5 * dt * k2t);
+      const k4t = om + dt * k3o, k4o = acc(phi + dt * k3t);
+      phi += (dt / 6) * (k1t + 2 * k2t + 2 * k3t + k4t);
+      om += (dt / 6) * (k1o + 2 * k2o + 2 * k3o + k4o);
+      x = Rc * Math.sin(phi);
+      y = R - Rc * Math.cos(phi);
+      // the cart turns back to the track direction over ~0.2 s after the hit
+      const target = phi;
+      let dth = target - th;
+      while (dth > Math.PI) dth -= 2 * Math.PI;
+      while (dth < -Math.PI) dth += 2 * Math.PI;
+      th += dth * Math.min(1, dt / 0.08);
+      if (phi >= 2 * Math.PI) {
+        phase = 'exit';
+        exitT = t;
+        vx = om * Rc;
+        z = -dz;
+      }
+    } else {
+      // exit run with a gentle brake (comes to a stop on the brake run)
+      vx = Math.max(0, vx - (P.brake ?? 0.7) * G * dt);
+      x += vx * dt;
+      y = c;
+      z = -dz;
+      let dth = 2 * Math.PI - th;
+      th += dth * Math.min(1, dt / 0.08);
+    }
+    if (k % every === 0) push();
+  }
+  const theoryMakes = hRel >= 2.5 * Rc;
+  const theoryDeg = theoryMakes ? null : (Math.acos((2 - (2 * hRel) / Rc) / 3) * 180) / Math.PI;
+  const verify = {
+    sim: 'loop-cart',
+    method: 'exact equation of motion along the track (energy + RK4 on the loop), free flight when the normal force would turn negative',
+    massKg: m,
+    startCOMOverLoopRadius: r5(hRel / Rc),
+    needed: 2.5,
+    theoryMakes,
+    simMakes: !leave,
+    leaveDegSim: leave && r5(leave.deg),
+    leaveDegTheory: theoryDeg && r5(theoryDeg),
+    landDeg: land && r5(land.deg),
+    landTime: land && r5(land.t),
+    startSurfaceOverLoopTop: r5(Hs - 2 * R),
+  };
+  verify.pass = verify.simMakes === theoryMakes && (theoryMakes || Math.abs(leave.deg - theoryDeg) < 0.3);
+  // set pieces: loop track as a ribbon (approach + helix loop + exit), start tower, LOOP TOP line
+  const track = [];
+  surf.forEach((q) => track.push([r5(q.x), r5(q.y), 0]));
+  for (let i = 1; i <= 240; i++) {
+    const f = (2 * Math.PI * i) / 240;
+    track.push([r5(R * Math.sin(f)), r5(R - R * Math.cos(f)), r5((-dz * f) / (2 * Math.PI))]);
+  }
+  for (let i = 1; i <= 40; i++) track.push([r5((i / 40) * 26), 0, -dz]);
+  return {
+    out: {
+      sim: 'loop-cart', generic: true, hz: REC_HZ, frames: fr.length / 7, bodies: [fr],
+      objects: [{key: 'A', shape: 'box', size: [2.4, 1.6, 1.3], color: '#ff6b6b', look: 'pilot-cart', trail: true}],
+      statics: [
+        {shape: 'box', size: [3.2, Hs, 3.2], pos: [r5(x0 - 1.2), r5(Hs / 2), 0], color: '#2b3b52', material: 'tower'},
+      ],
+      loopTrack: {pts: track, width: 1.6, R, startSurface: Hs},
+      marks: [{y: 2 * R, label: 'LOOP TOP'}],
+      grid: {pos: [0, 0, -R - 3], w: 40, h: 14},
+      cams: {wide: {pos: [-4, 3, 30], target: [-4, 6, 0], fov: 50}, push: {pos: [-4, 3, 27]}, reveal: {pos: [2, 4, 16], target: [0, 6, 0], fov: 46},
+        replay: {pos: [10, 6, 6], target: [0, 7, -1], fov: 46}, outro: {pos: [0, 4, 20], target: [0, 5, 0], fov: 46}},
+      events: [leave && {t: r5(leave.t), type: 'liftoff', key: 'A', size: 1, pos: [leave.x, leave.y, 0]}, land && {t: r5(land.t), type: 'impact', key: 'A', size: 1.2, pos: [land.x, land.y, 0]}].filter(Boolean),
+      diagram: {kind: 'bars', words: 0, bars: [{label: '', value: r5(hRel / Rc), color: '#ff6b6b'}], line: 2.5},
+    },
+    verify,
+  };
+}
+
 // ---------------------------------------------------------------- hinged board: faster than g
 export function hingedBoard(pz) {
   const P = pz.params;
@@ -733,4 +951,5 @@ export const GENERIC_SIMS = {
   'harmonic-stack': harmonicStack,
   'dome-slide': domeSlide,
   'hinged-board': hingedBoard,
+  'loop-cart': loopCart,
 };

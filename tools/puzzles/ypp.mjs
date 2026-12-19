@@ -92,9 +92,9 @@ export const shortStyle = (ep) => {
   const z = ep.puzzles?.[0] ?? {};
   const f = z.frameShort ?? {};
   const lk = ep.look ?? {};
-  const hook = ep.layout === 'loop' ? (lk.wide?.pullBack ? 'closeup-motion-pullback' : 'instant-motion-challenge') : 'motion-question-rewind';
+  const hook = ep.layout === 'loop' ? (lk.wide?.pullBack ? (lk.wide.pullBack[0] > 0.5 ? 'closeup-action-then-scale-reveal' : 'closeup-motion-pullback') : 'instant-motion-challenge') : 'motion-question-rewind';
   const camera = lk.camera === 'cinematic' ? (lk.wide ? 'wide-push-orbit-cut' : 'cine-push-orbit-cut') : f.static !== undefined ? 'locked' : f.revealFocusAfter ? 'track-switch' : f.revealFocus || f.replayFocus ? 'track-multi' : 'track';
-  const reveal = ep.layout === 'loop' ? (z.loop?.replay ? 'freeze-pick-slowmo-replay' : 'freeze-pick-reveal-last') : ep.pacing === 'tight' ? 'slowmo-replay-shortwhy' : 'slowmo-replay-whycard';
+  const reveal = ep.layout === 'loop' ? (z.loop?.replay ? ((z.loop?.reveal?.[0]?.speed ?? 0) >= 0.95 ? 'freeze-pick-fullspeed-then-slowmo-replay' : 'freeze-pick-slowmo-replay') : 'freeze-pick-reveal-last') : ep.pacing === 'tight' ? 'slowmo-replay-shortwhy' : 'slowmo-replay-whycard';
   return {hook, camera, reveal, ...(ep.shortStyle ?? {})};
 };
 
