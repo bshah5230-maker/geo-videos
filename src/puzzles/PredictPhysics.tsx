@@ -38,6 +38,7 @@ const CameraRig: React.FC<{cam: Cam}> = ({cam}) => {
   camera.near = 0.01;
   camera.far = 400;
   camera.updateProjectionMatrix();
+  camera.up.set(...(cam.up ?? [0, 1, 0]));
   camera.lookAt(...cam.target);
   camera.updateMatrixWorld();
   return null;
@@ -143,7 +144,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
   const look = (ep.tl as unknown as {look?: {kind: string; palette: ChamberLook & CineLook; trailFrom: number; trailRadius: number; trailFade?: number; bloomThreshold: number; exposure?: number; fog?: [number, number]; domeMarks?: {label: string; y: number}[]; hall?: {W: number; H: number; D: number; back: number}}}).look;
   const cine = look?.kind === 'cinematic' && !thumb; // dark cinematic hall + neon trails
   const chamber = (look?.kind === 'chamber' || cine) && !thumb;
-  const pathTrails = chamber && ['reveal', 'replay', 'winner', 'endcard'].includes(seg.kind);
+  const pathTrails = chamber && ['reveal', 'face', 'replay', 'winner', 'endcard'].includes(seg.kind);
   const trails = chamber ? false : thumb ? !!thumb.trails : ['reveal', 'replay', 'hook'].includes(seg.kind);
   const light: [[number, number, number], number] = gsim.generic && gsim.grid
     ? [[gsim.grid.pos[0], gsim.grid.h * 0.3, 0], Math.max(gsim.grid.w, gsim.grid.h) * 0.75]
@@ -176,7 +177,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
-        {gsim.generic && (sim as unknown as {loopTrack?: LoopTrackData}).loopTrack && <LoopTrack data={(sim as unknown as {loopTrack: LoopTrackData}).loopTrack} towerX={(sim as unknown as {statics: {pos: number[]}[]}).statics[0].pos[0]} />}
+        {gsim.generic && (sim as unknown as {loopTrack?: LoopTrackData}).loopTrack && <LoopTrack data={(sim as unknown as {loopTrack: LoopTrackData}).loopTrack} towerX={(sim as unknown as {statics: {pos: number[]}[]}).statics[0].pos[0]} premise={seg.kind === 'pause' ? (look as {premise?: string}).premise : undefined} />}
         {gsim.generic &&
           (() => {
             // rider + cart: pose from the sim; expression from the sim's own events (never feeds back)

@@ -696,7 +696,7 @@ export function loopCart(pz) {
   let x = 0, y = 0, z = 0, th = 0;
   let phi = 0, om = 0; // on the loop: angle from the bottom, angular speed
   let vx = 0, vy = 0, vz = 0, spin = 0;
-  let leave = null, land = null, exitT = null;
+  let leave = null, land = null, exitT = null, entryT = null;
   const vzLoop = (w) => (-dz / (2 * Math.PI)) * w * 1; // helix: z per radian
   const push = () => {
     const q = qZ(th);
@@ -720,6 +720,7 @@ export function loopCart(pz) {
       x = p0.x; y = p0.y; th = p0.th; z = 0;
       if (sPos >= sLoop) {
         phase = 'loop';
+        entryT = t;
         phi = (sPos - sLoop) / Rc;
         om = vAlong / Rc;
       }
@@ -834,7 +835,8 @@ export function loopCart(pz) {
   return {
     out: {
       sim: 'loop-cart', generic: true, hz: REC_HZ, frames: fr.length / 7, bodies: [fr],
-      objects: [{key: 'A', shape: 'box', size: [2.4, 1.6, 1.3], color: '#ff6b6b', look: 'pilot-cart', trail: true}],
+      objects: [{key: 'A', shape: 'box', size: [2.4, 1.6, 1.3], color: P.cartColor ?? '#d7dee8', look: 'pilot-cart', trail: true}],
+      decisionStart: entryT !== null ? r5(entryT) : null, // nothing from here on may be shown before the pick (the loop ride decides it)
       statics: [
         {shape: 'box', size: [3.2, Hs, 3.2], pos: [r5(x0 - 1.2), r5(Hs / 2), 0], color: '#2b3b52', material: 'tower'},
       ],

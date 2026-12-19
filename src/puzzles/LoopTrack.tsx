@@ -27,7 +27,29 @@ const labelTex = (txt: string) => {
   return t;
 };
 
-export const LoopTrack: React.FC<{data: LoopTrackData; towerX: number}> = ({data, towerX}) => {
+const signTex = (txt: string) => {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 200;
+  const g = c.getContext('2d')!;
+  g.fillStyle = 'rgba(6,12,28,0.82)';
+  g.beginPath();
+  g.roundRect(6, 10, 1012, 180, 40);
+  g.fill();
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 8;
+  g.stroke();
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 92px Arial, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(txt, 512, 104);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+
+export const LoopTrack: React.FC<{data: LoopTrackData; towerX: number; premise?: string}> = ({data, towerX, premise}) => {
   const res = useMemo(() => {
     const {pts, width} = data;
     const w = width / 2;
@@ -59,7 +81,7 @@ export const LoopTrack: React.FC<{data: LoopTrackData; towerX: number}> = ({data
       new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3(pts.map(([x, y, z], k) => new THREE.Vector3(x + normals[k][0] * 0.12, y + normals[k][1] * 0.12, z + side * (w + 0.02)))),
         n * 2,
-        0.07,
+        0.12,
         8,
         false,
       );
@@ -88,9 +110,9 @@ export const LoopTrack: React.FC<{data: LoopTrackData; towerX: number}> = ({data
       rails: [rail(-1), rail(1)],
       ties,
       cols,
-      deck: new THREE.MeshStandardMaterial({color: '#2a3446', roughness: 0.5, metalness: 0.55, side: THREE.DoubleSide}),
-      under: new THREE.MeshStandardMaterial({color: '#1a2230', roughness: 0.6, metalness: 0.5, side: THREE.DoubleSide}),
-      railMat: new THREE.MeshPhysicalMaterial({color: '#d9e2ee', roughness: 0.2, metalness: 0.9, clearcoat: 0.6}),
+      deck: new THREE.MeshStandardMaterial({color: '#6f7f99', roughness: 0.45, metalness: 0.5, emissive: new THREE.Color('#33415a'), emissiveIntensity: 0.6, side: THREE.DoubleSide}),
+      under: new THREE.MeshStandardMaterial({color: '#4a5870', roughness: 0.6, metalness: 0.5, side: THREE.DoubleSide}),
+      railMat: new THREE.MeshBasicMaterial({color: new THREE.Color('#eef4ff').multiplyScalar(0.98), toneMapped: false}), // bright rails: the loop reads on a phone
       tieMat: new THREE.MeshStandardMaterial({color: '#151c28', roughness: 0.6, metalness: 0.4}),
       colMat: new THREE.MeshStandardMaterial({color: '#3a4a63', roughness: 0.4, metalness: 0.7}),
       line: new THREE.MeshBasicMaterial({color: new THREE.Color('#f4f7ff').multiplyScalar(0.9), toneMapped: false}),
@@ -100,6 +122,9 @@ export const LoopTrack: React.FC<{data: LoopTrackData; towerX: number}> = ({data
   }, [data]);
   const H = data.startSurface;
   const top = 2 * data.R;
+  const premiseRes = useMemo(() => (premise ? {sign: new THREE.MeshBasicMaterial({map: signTex(premise), transparent: true, toneMapped: false, depthTest: false, depthWrite: false}), dash: new THREE.MeshBasicMaterial({color: new THREE.Color('#ffffff').multiplyScalar(1.6), toneMapped: false})} : null), [premise]);
+  const dashes: number[] = [];
+  if (premiseRes) for (let x = towerX + 1.2; x < data.R + 1.5; x += 1.6) dashes.push(x);
   return (
     <group>
       <mesh geometry={res.top} material={res.deck} receiveShadow castShadow />
@@ -123,16 +148,26 @@ export const LoopTrack: React.FC<{data: LoopTrackData; towerX: number}> = ({data
           <boxGeometry args={[0.8, 0.3, 4.4]} />
         </mesh>
       ))}
+      {premiseRes && (
+        <group>
+          {/* glowing dashed line at the START height, running right over the loop top */}
+          {dashes.map((x) => (
+            <mesh key={x} material={premiseRes.dash} position={[x + 0.5, H, 1.4]}>
+              <boxGeometry args={[1.0, 0.22, 0.22]} />
+            </mesh>
+          ))}
+        </group>
+      )}
       {/* level line at the loop top, from the tower to the loop (shows the start is higher) */}
       <mesh material={res.line} position={[(towerX + 1.8 - data.R) / 2, top, 1.2]}>
         <boxGeometry args={[Math.abs(-data.R - (towerX + 1.8)) + 2 * data.R + 1, 0.06, 0.06]} />
       </mesh>
-      <mesh material={res.label} position={[(towerX - data.R) / 2 + 1, top - 1.1, 1.25]}>
+      {premiseRes && <mesh material={res.label} position={[(towerX - data.R) / 2 + 1, top - 1.1, 1.25]}>
         <planeGeometry args={[6.4, 1.6]} />
-      </mesh>
-      <mesh material={res.startLabel} position={[towerX + 0.4, H + 2.1, 1.8]}>
+      </mesh>}
+      {premiseRes && <mesh material={res.startLabel} position={[towerX + 0.4, H + 2.1, 1.8]}>
         <planeGeometry args={[4.8, 1.2]} />
-      </mesh>
+      </mesh>}
     </group>
   );
 };

@@ -77,6 +77,11 @@ export const runShortRules = (ep, epPath, phase, work) => {
       add('Hook', 'Question on screen from frame 1, short (≤ 6 words), full strength', !!q && !!q.pop && qWords <= 6, q ? `"${q.text}" (${qWords} words)` : 'no question at frame 1');
       const hit = tl.sfx.find((x) => x.t <= 0.02 && x.type === 'hit');
       add('Hook', 'Sound hit on frame 1', !!hit, hit ? `${hit.type} at ${hit.t}s` : 'missing');
+      // no spoiler: nothing from the deciding part of the ride (e.g. entering the loop) before the pick,
+      // in the opening AND in the loop-back tail that flows into it
+      const dec = simL0().decisionStart;
+      if (dec !== undefined && dec !== null)
+        add('Hook', 'No part of the deciding moment shown before pause-and-pick', L.freeze <= dec - 0.05 && L.start < dec, `opening shows sim ${L.start}–${L.freeze} s, deciding part starts at ${dec} s`);
       const rv = tl.segments.find((x) => x.kind === 'reveal');
       const rp = tl.segments.find((x) => x.kind === 'replay');
       const keyT = Math.min(...(simL0().events ?? []).map((e) => e.t));
@@ -132,7 +137,8 @@ export const runShortRules = (ep, epPath, phase, work) => {
       const wseg = tl.segments.find((x) => x.kind === 'winner');
       const wFrom = L.winnerPlay?.from ?? revEnd;
       const wTo = wFrom + (wseg ? (wseg.to - wseg.from) * (L.winnerPlay?.speed ?? 0) : 0);
-      const used = {track: [Math.max(0, (L.start ?? 0) - 1), L.freeze ?? 0], trackReveal: [L.freeze ?? 0, revEnd], trackReplay: L.replay ? [L.replay.from, L.replay.to] : null, trackAnswer: [wFrom, wTo]};
+      const rate = ((L.freeze ?? 0) - (L.start ?? 0)) / (tl.segments.find((x) => x.kind === 'hook')?.to ?? 1);
+      const used = {track: [Math.max(0, (L.start ?? 0) - 0.55 * rate), L.freeze ?? 0], trackReveal: [L.freeze ?? 0, revEnd], trackReplay: L.replay ? [L.replay.from, L.replay.to] : null, trackAnswer: [wFrom, wTo]};
       if (!S.camsP?.trackAnswer) used.trackReveal = [L.freeze ?? 0, Math.max(revEnd, wTo)];
       for (const [name, tr] of Object.entries(S.camsP ?? {})) {
         if (!tr?.pts || !used[name]) continue;

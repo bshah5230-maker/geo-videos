@@ -74,6 +74,15 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
         const s = t.pop ? 1 + 0.6 * (1 - a.s) : a.s;
         const o = t.pop ? interpolate(vt, [t.to - 0.22, t.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'}) : a.o;
         switch (t.kind) {
+          case 'premise':
+            // the key fact of the set-up, as a big glowing caption right under the set's dashed line (wide pause shot)
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t as {top?: number}).top ?? 960, opacity: o}}>
+                <div style={{background: 'rgba(6,12,28,0.82)', border: '4px solid #ffffff', borderRadius: 30, padding: '14px 34px', boxShadow: '0 0 40px rgba(255,255,255,0.45)', transform: `scale(${0.9 + 0.1 * s})`, maxWidth: 1000}}>
+                  <div style={{fontFamily: DISPLAY, fontSize: 70, color: '#ffffff', textAlign: 'center', lineHeight: 1.05, textShadow: '0 0 18px rgba(255,255,255,0.8)'}}>{t.text}</div>
+                </div>
+              </AbsoluteFill>
+            );
           case 'hook':
             return (
               <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: 90 + PT, opacity: o}}>

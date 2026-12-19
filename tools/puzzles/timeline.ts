@@ -99,22 +99,25 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     // the challenge: big, centred, full strength from frame 0, through the build-up
     tl.texts.push({from: 0, to: r3(bs.to), kind: 'question', text: L.question, pop: true, center: true});
     text(ps.from, ps.to, 'pause', 'PAUSE AND PICK!', true);
+    // the set-up's key fact, readable on a phone, while the viewer picks (Bilal, 2026-12-19)
+    if (L.premise) tl.texts.push({from: r3(ps.from + 0.15), to: r3(ps.to), kind: 'premise', text: L.premise, pop: true, ...(L.premiseTop ? {top: L.premiseTop} : {})} as never);
     tl.sfx.push({t: ps.from, type: 'pop', gain: 0.8});
     const step = Math.min(1, (T.pause - 0.75) / 3);
     [3, 2, 1].forEach((k, j) => {
       tl.countdown.push({t: r3(ps.from + 0.7 + j * step), n: k});
       tl.sfx.push({t: ps.from + 0.7 + j * step, type: 'tick'});
     });
-    const pts: [number, number][] = [[r3(t), L.freeze]];
+    // reveal pieces run back to back; a piece with shot 'face' becomes its own close-up segment (rider's face)
     let st = L.freeze;
-    let vt = t;
+    let rs: Segment | null = null;
     for (const w of L.reveal) {
-      vt += (w.to - st) / w.speed;
+      const kind = w.shot === 'face' ? 'face' : 'reveal';
+      const sg = seg(kind, (w.to - st) / w.speed, pz.id, n);
+      tl.simMaps.push({from: sg.from, to: sg.to, puzzle: pz.id, pts: [[sg.from, st], [sg.to, w.to]]});
+      if (!rs) rs = sg;
       st = w.to;
-      pts.push([r3(vt), st]);
     }
-    const rs = seg('reveal', vt - t, pz.id, n);
-    tl.simMaps.push({from: rs.from, to: rs.to, puzzle: pz.id, pts});
+    rs = rs!;
     tl.sfx.push({t: rs.from, type: 'start'});
     // key moment at FULL speed first (rewatch rule): only a slowed reveal gets the SLOW MOTION tag
     if (L.reveal[0].speed < 0.95) text(rs.from + 0.1, rs.to, 'slowmo', 'SLOW MOTION');
@@ -329,7 +332,7 @@ for (let f = 0; f < tl.duration * tl.fps; f++) {
   const dg = tl.diagrams.filter((x) => vt >= x.from && vt < x.to);
   // choices are hidden while WHY/score show; the tag hides once choices appear
   const words =
-    txt.reduce((s, x) => s + countWords(x.text), 0) + ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.reduce((s, d) => s + ((sims[d.puzzle] as unknown as {diagram?: {words?: number}}).diagram?.words ?? DIAGRAM_WORDS[d.type] ?? 0), 0);
+    txt.filter((x) => x.kind !== 'premise').reduce((s, x) => s + countWords(x.text), 0) + /* premise captions: own cap (≤ 5 words), checked below */ ch.reduce((s, c) => s + choiceWords(c, vt), 0) + chips.length + cd.length + dg.reduce((s, d) => s + ((sims[d.puzzle] as unknown as {diagram?: {words?: number}}).diagram?.words ?? DIAGRAM_WORDS[d.type] ?? 0), 0);
   if (words > worst.words) worst = {vt, words, what: [...txt.map((x) => x.text), ...ch.map((c) => c.items.map((i) => `${i.key} ${i.label}`).join(' | ')), ...chips.map((c) => c.text)].join(' / ')};
 }
 // every puzzle must end with "+1 IF YOU GOT IT"
@@ -338,6 +341,11 @@ for (const p of tl.puzzles) {
   if (ep.layout !== 'loop' && (!sc || !tl.texts.some((x) => x.kind === 'score' && x.from >= sc.from && x.from < sc.to))) throw new Error(`puzzle ${p.id} has no +1 score card`);
 }
 tl.maxWords = worst.words;
+for (const x of tl.texts.filter((y) => y.kind === 'premise'))
+  if (countWords(x.text) > 5) {
+    console.error(`FAIL: premise caption over 5 words: "${x.text}"`);
+    process.exit(2);
+  }
 fs.mkdirSync(path.dirname(outPath), {recursive: true});
 fs.writeFileSync(outPath, JSON.stringify(tl, null, 1));
 console.log(`timeline: ${tl.duration.toFixed(2)}s, ${tl.segments.length} segments, ${tl.texts.length} text cues`);

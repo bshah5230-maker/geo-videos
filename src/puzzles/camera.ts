@@ -10,6 +10,7 @@ export interface Cam {
   pos: V3;
   target: V3;
   fov: number;
+  up?: V3; // optional camera roll (face close-ups ride with the rider)
 }
 const ease = gsap.parseEase('power2.inOut');
 const easeOut = gsap.parseEase('power3.out');
@@ -83,9 +84,23 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
         // a smooth orbit through the slow-mo reveal, a hard cut to a second angle for the replay,
         // then hold the orbit's end for the answer and end card
         const segs = tl.segments;
-        const rs = segs.find((x) => x.kind === 'reveal');
+        const rs = segs.find((x) => x.kind === 'reveal' || x.kind === 'face');
         const cur = segs.find((x) => vt >= x.from && vt < x.to) ?? segs[segs.length - 1];
         const ez = (x: number) => x * x * (3 - 2 * x);
+        // rider face close-ups: 'face' segments, and the first part of the answer (camera rides with the cart)
+        const fs = (tl as unknown as {look?: {faceShot?: {head: V3; cam: V3; fov?: number; winner?: number}}}).look?.faceShot;
+        if (fs && (cur.kind === 'face' || (cur.kind === 'winner' && vt < cur.from + (fs.winner ?? 0)))) {
+          const objs = (sim as unknown as {objects: {look?: string}[]}).objects;
+          const i = objs.findIndex((o) => o.look === 'pilot-cart');
+          const P = new THREE.Vector3();
+          const Q = new THREE.Quaternion();
+          poseAt(sim, i, st, P, Q);
+          const w = (v: V3) => new THREE.Vector3(...v).applyQuaternion(Q).add(P);
+          const h = w(fs.head);
+          const c = w(fs.cam);
+          const upv = new THREE.Vector3(0, 1, 0).applyQuaternion(Q);
+          return {pos: [c.x, c.y, c.z], target: [h.x, h.y, h.z], fov: fs.fov ?? 32, up: [upv.x, upv.y, upv.z]};
+        }
         if (cur.kind === 'replay') return up(at(tr.trackReplay ?? rev, st));
         if (cur.kind === 'loopback') return up(at(tr.track, st)); // same close-up as frame 0 -> seamless loop
         if (cur.kind === 'winner' || cur.kind === 'endcard') return up(at((tr as {trackAnswer?: typeof rev}).trackAnswer ?? rev, st)); // answer + end card: own angle if set, else the reveal angle
