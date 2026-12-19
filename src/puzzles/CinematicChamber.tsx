@@ -418,12 +418,15 @@ export const CineEnv: React.FC = () => {
     pm.dispose();
     return t;
   }, [gl]);
-  scene.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-    if (m && m.userData?.env && m.envMap !== env) {
-      m.envMap = env;
-      m.needsUpdate = true;
-    }
+  // after every commit (all siblings mounted) and before the frame is drawn: also correct on a chunk's first frame
+  React.useLayoutEffect(() => {
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m && m.userData?.env && m.envMap !== env) {
+        m.envMap = env;
+        m.needsUpdate = true;
+      }
+    });
   });
   return null;
 };
