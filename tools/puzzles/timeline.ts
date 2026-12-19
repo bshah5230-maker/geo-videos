@@ -179,13 +179,18 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     // HOST: keys given per segment ({seg, u, pose, lever}) become video times; the last key holds to the end
     if (L.host) {
       const segs = tl.segments.filter((x) => x.puzzle === pz.id);
-      const keys = (L.host.keys as {seg: string; u: number; pose: string; lever?: number}[]).map((k) => {
-        const sg = segs.find((x) => x.kind === k.seg);
-        if (!sg) throw new Error(`host key: no '${k.seg}' segment`);
-        return {t: r3(sg.from + (sg.to - sg.from) * k.u), pose: k.pose, ...(k.lever !== undefined ? {lever: k.lever} : {})};
-      });
-      for (let j = 1; j < keys.length; j++) if (keys[j].t < keys[j - 1].t) throw new Error('host keys out of order');
-      (tl as unknown as {host: unknown}).host = {...L.host, keys};
+      // every keyed track ({seg, u, ...}) becomes video times: gestures, look targets, grips, steps
+      const res = (arr: {seg: string; u: number}[] | undefined, name: string) => {
+        if (!arr) return undefined;
+        const out = arr.map(({seg: sk, u, ...rest}) => {
+          const sg = segs.find((x) => x.kind === sk);
+          if (!sg) throw new Error(`host ${name}: no '${sk}' segment`);
+          return {t: r3(sg.from + (sg.to - sg.from) * u), ...rest};
+        });
+        for (let j = 1; j < out.length; j++) if (out[j].t < out[j - 1].t) throw new Error(`host ${name} out of order`);
+        return out;
+      };
+      (tl as unknown as {host: unknown}).host = {...L.host, keys: res(L.host.keys, 'keys'), look: res(L.host.look, 'look'), grip: res(L.host.grip, 'grip'), steps: res(L.host.steps, 'steps')};
     }
     return;
   }

@@ -17,6 +17,11 @@ export type PilotDesign = {
   badge: string; // badge text, e.g. "01"
 };
 
+// Optional full-quaternion joint overrides (an animation layer drives these; joints not given fall back to the Pose angles)
+export type JointName = 'pelvis' | 'spine' | 'head' | 'shoulderL' | 'shoulderR' | 'elbowL' | 'elbowR' | 'wristL' | 'wristR' | 'hipL' | 'hipR' | 'kneeL' | 'kneeR' | 'ankleL' | 'ankleR' | 'pack';
+export type Joints = Partial<Record<JointName, THREE.Quaternion>>;
+// live face: cross-fade between two faces, eyes shifted toward a look target (texture px), blink 0..1
+export type LiveFace = {a: Face; b: Face; u: number; look?: [number, number]; blink?: number};
 export type Face = 'neutral' | 'happy' | 'think' | 'shock' | 'squint' | 'focus' | 'dizzy' | 'excited' | 'confident' | 'nervous' | 'terrified' | 'embarrassed' | 'triumphant' | 'toldyou';
 
 export type Pose = {
@@ -33,7 +38,9 @@ export type Pose = {
 const D = Math.PI / 180;
 
 // visor face: eyes only, drawn as glowing shapes (emissive map)
-const faceTex = (face: Face) => {
+const faceCache: Partial<Record<Face, THREE.CanvasTexture>> = {};
+const faceTex = (face: Face) => (faceCache[face] ??= faceTexRaw(face));
+const faceTexRaw = (face: Face) => {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
@@ -315,7 +322,8 @@ const Bone: React.FC<{len: number; r: number; mat: THREE.Material}> = ({len, r, 
   </mesh>
 );
 
-export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: [number, number, number]; rotationY?: number; scale?: number}> = ({design, pose = {}, position = [0, 0, 0], rotationY = 0, scale = 1}) => {
+export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: [number, number, number]; rotationY?: number; scale?: number; joints?: Joints; pelvisPos?: [number, number, number]; live?: LiveFace}> = ({design, pose = {}, position = [0, 0, 0], rotationY = 0, scale = 1, joints, pelvisPos, live}) => {
+  const J = (k: JointName, e: THREE.Euler | [number, number, number]) => (joints?.[k] ? {quaternion: joints[k]} : {rotation: e});
   const m = useMemo(() => {
     const st = (c: string, rough = 0.45, metal = 0) => new THREE.MeshStandardMaterial({color: c, roughness: rough, metalness: metal});
     return {
@@ -342,61 +350,93 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
       }),
     [design, face],
   );
+  // live face: composite two cached faces each frame (cross-fade), shifted toward the look target, with blinks
+  const liveCanvas = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 256;
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return {c, t};
+  }, []);
+  if (live) {
+    const g = liveCanvas.c.getContext('2d')!;
+    g.clearRect(0, 0, 512, 256);
+    const [dx, dy] = live.look ?? [0, 0];
+    const bl = Math.max(0, Math.min(1, live.blink ?? 0));
+    const sy = 1 - 0.9 * bl; // eyes squash toward the eye line (y 122) while blinking
+    const draw = (f: Face, a: number) => {
+      if (a <= 0.001) return;
+      g.globalAlpha = a;
+      g.setTransform(1, 0, 0, sy, dx, dy + 122 * (1 - sy));
+      g.drawImage(faceTex(f).image as HTMLCanvasElement, 0, 0);
+    };
+    draw(live.a, 1 - live.u);
+    draw(live.b, live.u);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    liveCanvas.t.needsUpdate = true;
+    visor.emissiveMap = liveCanvas.t;
+  }
   const rt = pose.root ?? {};
   const sp = pose.spine ?? {};
   const hd = pose.head ?? {};
   // proportions (m): pelvis 0.95, torso 0.48, neck 0.06, head r 0.13; arms 0.30 + 0.27; legs 0.44 + 0.44
   const arm = (side: 1 | -1, a: Pose['armL'] = {}) => (
-    <group position={[0.075 * side, -0.04, 0]} rotation={new THREE.Euler(-(a.fwd ?? 0) * D, (a.twist ?? 0) * D * side, (a.out ?? 12) * D * side, 'YXZ')}>
+    <group position={[0.075 * side, -0.04, 0]} {...J(side === 1 ? 'shoulderL' : 'shoulderR', new THREE.Euler(-(a.fwd ?? 0) * D, (a.twist ?? 0) * D * side, (a.out ?? 12) * D * side, 'YXZ'))}>
       <mesh material={m.limb}>
         <sphereGeometry args={[0.05, 16, 12]} />
       </mesh>
       <Bone len={0.3} r={0.042} mat={m.limb} />
-      <group position={[0, -0.3, 0]} rotation={[-(a.elbow ?? 8) * D, 0, 0]}>
+      <group position={[0, -0.3, 0]} {...J(side === 1 ? 'elbowL' : 'elbowR', [-(a.elbow ?? 8) * D, 0, 0])}>
         <mesh material={m.limb}>
           <sphereGeometry args={[0.044, 16, 12]} />
         </mesh>
         <Bone len={0.25} r={0.04} mat={m.limb} />
-        <mesh material={m.glove} position={[0, -0.28, 0]} scale={[1, 1.15, 0.85]} castShadow>
-          <sphereGeometry args={[0.058, 18, 14]} />
-        </mesh>
-        {a.thumb ? (
-          // thumbs-up: a thumb along the glove's local +z (points up when the forearm is level)
-          <mesh material={m.glove} position={[0, -0.27, 0.075]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.022, 0.05, 6, 12]} />
+        <group position={[0, -0.25, 0]} {...J(side === 1 ? 'wristL' : 'wristR', [0, 0, 0])}>
+          <mesh material={m.glove} position={[0, -0.03, 0]} scale={[1, 1.15, 0.85]} castShadow>
+            <sphereGeometry args={[0.058, 18, 14]} />
           </mesh>
-        ) : null}
+          {a.thumb ? (
+            // thumbs-up: a thumb along the glove's local +z (points up when the forearm is level)
+            <mesh material={m.glove} position={[0, -0.02, 0.075]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <capsuleGeometry args={[0.022, 0.05, 6, 12]} />
+            </mesh>
+          ) : null}
+        </group>
       </group>
     </group>
   );
   const leg = (side: 1 | -1, l: Pose['legL'] = {}) => (
-    <group position={[0.075 * side, 0, 0]} rotation={new THREE.Euler(-(l.fwd ?? 0) * D, 0, (l.out ?? 3) * D * side, 'YXZ')}>
+    <group position={[0.075 * side, 0, 0]} {...J(side === 1 ? 'hipL' : 'hipR', new THREE.Euler(-(l.fwd ?? 0) * D, 0, (l.out ?? 3) * D * side, 'YXZ'))}>
       <Bone len={0.44} r={0.047} mat={m.limb} />
-      <group position={[0, -0.44, 0]} rotation={[(l.knee ?? 0) * D, 0, 0]}>
+      <group position={[0, -0.44, 0]} {...J(side === 1 ? 'kneeL' : 'kneeR', [(l.knee ?? 0) * D, 0, 0])}>
         <mesh material={m.limb}>
           <sphereGeometry args={[0.049, 16, 12]} />
         </mesh>
         <Bone len={0.4} r={0.045} mat={m.limb} />
-        {/* boot */}
-        <mesh material={m.dark} position={[0, -0.43, 0.045]} castShadow>
-          <boxGeometry args={[0.11, 0.08, 0.22]} />
-        </mesh>
-        <mesh material={m.accent} position={[0, -0.385, 0.045]}>
-          <boxGeometry args={[0.115, 0.02, 0.225]} />
-        </mesh>
+        {/* boot (ankle joint at the shin's end, so a planted foot can stay flat) */}
+        <group position={[0, -0.4, 0]} {...J(side === 1 ? 'ankleL' : 'ankleR', [0, 0, 0])}>
+          <mesh material={m.dark} position={[0, -0.03, 0.045]} castShadow>
+            <boxGeometry args={[0.11, 0.08, 0.22]} />
+          </mesh>
+          <mesh material={m.accent} position={[0, 0.015, 0.045]}>
+            <boxGeometry args={[0.115, 0.02, 0.225]} />
+          </mesh>
+        </group>
       </group>
     </group>
   );
   return (
     <group position={position} rotation={[0, rotationY, 0]} scale={scale}>
-      <group position={[rt.x ?? 0, 0.95 + (rt.y ?? 0), 0]} rotation={new THREE.Euler((rt.rx ?? 0) * D, (rt.ry ?? 0) * D, (rt.rz ?? 0) * D, 'YXZ')}>
+      <group position={pelvisPos ?? [rt.x ?? 0, 0.95 + (rt.y ?? 0), 0]} {...J('pelvis', new THREE.Euler((rt.rx ?? 0) * D, (rt.ry ?? 0) * D, (rt.rz ?? 0) * D, 'YXZ'))}>
         {/* belt */}
         <mesh material={m.dark} rotation={[Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
           <torusGeometry args={[0.075, 0.025, 10, 28]} />
         </mesh>
         {leg(1, pose.legL)}
         {leg(-1, pose.legR)}
-        <group rotation={[(sp.x ?? 0) * D, 0, (sp.z ?? 0) * D]}>
+        <group {...J('spine', [(sp.x ?? 0) * D, 0, (sp.z ?? 0) * D])}>
           {/* torso stick */}
           <mesh material={m.limb} position={[0, 0.24, 0]} castShadow>
             <capsuleGeometry args={[0.055, 0.4, 8, 16]} />
@@ -416,28 +456,33 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
           <mesh material={m.badge} position={[0.058, 0.4, 0.078]} rotation={[0, 0.25, 0]}>
             <planeGeometry args={[0.07, 0.07]} />
           </mesh>
-          {/* backpack with a glowing status light */}
-          <mesh material={m.accent} position={[0, 0.34, -0.11]}>
-            <boxGeometry args={[0.17, 0.22, 0.08]} />
-          </mesh>
-          <mesh material={m.helmet} position={[-0.05, 0.3, -0.152]}>
-            <boxGeometry args={[0.025, 0.12, 0.005]} />
-          </mesh>
-          {[-1, 1].map((sd) => (
-            <mesh key={`bs${sd}`} material={m.strap} position={[0, 0.34, -0.157]} rotation={[0, 0, sd * 0.62]}>
-              <boxGeometry args={[0.03, 0.3, 0.012]} />
-            </mesh>
-          ))}
-          <mesh material={m.strap} position={[0, 0.34, -0.165]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.028, 0.028, 0.012, 20]} />
-          </mesh>
-          {/* status light, facing backwards, with a small housing */}
-          <mesh material={m.dark} position={[0.05, 0.425, -0.158]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.026, 0.026, 0.012, 20]} />
-          </mesh>
-          <mesh material={m.glow} position={[0.05, 0.425, -0.166]}>
-            <sphereGeometry args={[0.018, 14, 10]} />
-          </mesh>
+          {/* backpack (hangs from its top edge, so a spring can swing it) */}
+          <group position={[0, 0.45, -0.11]} {...J('pack', [0, 0, 0])}>
+            <group position={[0, -0.45, 0.11]}>
+              {/* backpack with a glowing status light */}
+              <mesh material={m.accent} position={[0, 0.34, -0.11]}>
+                <boxGeometry args={[0.17, 0.22, 0.08]} />
+              </mesh>
+              <mesh material={m.helmet} position={[-0.05, 0.3, -0.152]}>
+                <boxGeometry args={[0.025, 0.12, 0.005]} />
+              </mesh>
+              {[-1, 1].map((sd) => (
+                <mesh key={`bs${sd}`} material={m.strap} position={[0, 0.34, -0.157]} rotation={[0, 0, sd * 0.62]}>
+                  <boxGeometry args={[0.03, 0.3, 0.012]} />
+                </mesh>
+              ))}
+              <mesh material={m.strap} position={[0, 0.34, -0.165]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.028, 0.028, 0.012, 20]} />
+              </mesh>
+              {/* status light, facing backwards, with a small housing */}
+              <mesh material={m.dark} position={[0.05, 0.425, -0.158]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.026, 0.026, 0.012, 20]} />
+              </mesh>
+              <mesh material={m.glow} position={[0.05, 0.425, -0.166]}>
+                <sphereGeometry args={[0.018, 14, 10]} />
+              </mesh>
+            </group>
+          </group>
           {/* shoulders + arms */}
           <group position={[0, 0.48, 0]}>
             {arm(1, pose.armL)}
@@ -446,7 +491,7 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
             <mesh material={m.limb} position={[0, 0.04, 0]}>
               <cylinderGeometry args={[0.03, 0.035, 0.08, 12]} />
             </mesh>
-            <group position={[0, 0.07, 0]} rotation={new THREE.Euler((hd.x ?? 0) * D, (hd.y ?? 0) * D, (hd.z ?? 0) * D, 'YXZ')}>
+            <group position={[0, 0.07, 0]} {...J('head', new THREE.Euler((hd.x ?? 0) * D, (hd.y ?? 0) * D, (hd.z ?? 0) * D, 'YXZ'))}>
               <group position={[0, 0.13, 0]}>
                 {/* helmet shell */}
                 <mesh material={m.helmet} castShadow>

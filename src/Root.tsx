@@ -11,6 +11,7 @@ import {ShowLab} from './show/Lab';
 import {Show, calculateShowMetadata} from './show/Show';
 import {PredictPhysics, calculatePredictMetadata} from './puzzles/PredictPhysics';
 import {PilotStill, calculatePilotMetadata, type PilotStillProps} from './mascot/PilotStill';
+import {HostClip, calculateHostClipMetadata, type HostClipProps} from './mascot/HostClip';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -76,6 +77,17 @@ export const Root: React.FC = () => (
       width={1920}
       height={1080}
       defaultProps={{data: 'ep01-sample', fps: 30, durationSec: 20, fx: true}}
+    />
+    {/* HostClip: short motion tests of the host rig (design + keys passed in as props) */}
+    <Composition
+      id="HostClip"
+      component={HostClip}
+      calculateMetadata={calculateHostClipMetadata}
+      durationInFrames={150}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultProps={{cfg: {design: {limb: '#cccccc', accent: '#888888', accentDark: '#555555', helmet: '#dddddd', strap: '#999999', visor: '#222222', eyes: '#ffffff', badge: '00'}, poses: {}, at: [0, 0, 0], keys: [{t: 0, pose: 'x'}]}, cam: {pos: [0, 1.5, 4], target: [0, 1, 0], fov: 40}, seconds: 5, w: 1080, h: 1920} as HostClipProps}
     />
     {/* PilotStill: stills of the stick-pilot rig (design + pose passed in as props from the stories repo) */}
     <Composition

@@ -12,7 +12,7 @@ import {Fx} from '../show/Show';
 import {Chamber, type ChamberLook} from './Chamber';
 import {CinematicChamber, CineEnv, CineLights, DomeMarks, type CineLook} from './CinematicChamber';
 import {Trails} from './Trails';
-import {cameraAt, Cam} from './camera';
+import {cameraAt, Cam, shotAt, type Shots} from './camera';
 import {segmentAt, simAt, useEpisode, poseAt} from './data';
 import {Dominoes, RollRace, TrackRace} from './Scenes';
 import {GenericScene} from './GenericScene';
@@ -195,7 +195,27 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
             const phase = st >= tI ? 'after' : st >= tL ? 'air' : 'ride';
             return <PilotCart pos={P} quat={Q} color={objs[i].color === '#ff6b6b' ? '#d90f1a' : objs[i].color ?? '#d90f1a'} pilot={pilot} phase={phase} t={st} />;
           })()}
-        {(ep.tl as unknown as {host?: HostConfig}).host && !thumb && <HostPilot cfg={(ep.tl as unknown as {host: HostConfig}).host} vt={vt} />}
+        {(ep.tl as unknown as {host?: HostConfig}).host && !thumb && (
+          <HostPilot
+            cfg={(ep.tl as unknown as {host: HostConfig}).host}
+            vt={vt}
+            world={{
+              camAt: (t: number) => {
+                const c = shotAt((ep.tl as unknown as {look?: {shots?: Shots}}).look?.shots, ep.tl.segments, t) ?? cam;
+                return {pos: new THREE.Vector3(...c.pos), target: new THREE.Vector3(...c.target), fov: c.fov};
+              },
+              objAt: (key: string, t: number) => {
+                const a = simAt(ep.tl, t);
+                const sm = ep.sims[a.puzzle] as unknown as {objects?: {key: string}[]};
+                const i = sm?.objects?.findIndex((o) => o.key === key) ?? -1;
+                if (i < 0) return null;
+                const P = new THREE.Vector3();
+                poseAt(ep.sims[a.puzzle], i, a.st, P, new THREE.Quaternion());
+                return P;
+              },
+            }}
+          />
+        )}
         {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb || cine ? false : badges} portrait={height > width} gridAlpha={chamber ? 0 : thumb?.gridAlpha ?? 1} marks={!thumb && !chamber} hideShapes={thumb?.hideShapes} letters={!(chamber && sim.objects?.length === 1)} cine={cine} />}
         {!thumb && <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />}
         {!thumb && <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />}

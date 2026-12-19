@@ -38,6 +38,27 @@ const leadZ = (sim: SimData, st: number) => {
   return z;
 };
 
+export type Shot = {u: number; pos: V3; target: V3; fov: number; cut?: boolean};
+export type Shots = Record<string, Shot[]>;
+// explicit shots: keys at segment fraction u; a key with cut: true starts a new shot (hard cut), otherwise the camera
+// eases from the previous key. Returns null when the current segment has no shots.
+export const shotAt = (shots: Shots | undefined, segs: {kind: string; from: number; to: number}[], vt: number): Cam | null => {
+  if (!shots) return null;
+  const cur = segs.find((x) => vt >= x.from && vt < x.to) ?? segs[segs.length - 1];
+  const sk = shots[cur.kind];
+  if (!sk || !sk.length) return null;
+  const ez = (x: number) => x * x * (3 - 2 * x);
+  const Lp = (a: V3, b: V3, w: number): V3 => [a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w, a[2] + (b[2] - a[2]) * w];
+  const u = Math.max(0, Math.min(1, (vt - cur.from) / Math.max(1e-6, cur.to - cur.from)));
+  let j = 0;
+  while (j < sk.length - 1 && sk[j + 1].u <= u) j++;
+  const a = sk[j];
+  const b = sk[j + 1];
+  if (!b || b.cut) return {pos: a.pos, target: a.target, fov: a.fov};
+  const w = ez((u - a.u) / Math.max(1e-6, b.u - a.u));
+  return {pos: Lp(a.pos, b.pos, w), target: Lp(a.target, b.target, w), fov: a.fov + (b.fov - a.fov) * w};
+};
+
 export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number, puzzle: string, st: number, portrait = false): Cam => {
   const sp = spanOf(tl, vt);
   const u = Math.max(0, Math.min(1, (vt - sp.from) / Math.max(1e-6, sp.to - sp.from)));
@@ -87,20 +108,9 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
         const rs = segs.find((x) => x.kind === 'reveal' || x.kind === 'face');
         const cur = segs.find((x) => vt >= x.from && vt < x.to) ?? segs[segs.length - 1];
         const ez = (x: number) => x * x * (3 - 2 * x);
-        // explicit shots per segment (host Shorts): keys at segment fraction u; a key with cut: true starts a new
-        // shot (hard cut), otherwise the camera eases from the previous key
-        const shots = (tl as unknown as {look?: {shots?: Record<string, {u: number; pos: V3; target: V3; fov: number; cut?: boolean}[]>}}).look?.shots;
-        const sk = shots?.[cur.kind];
-        if (sk && sk.length) {
-          const u = Math.max(0, Math.min(1, (vt - cur.from) / Math.max(1e-6, cur.to - cur.from)));
-          let j = 0;
-          while (j < sk.length - 1 && sk[j + 1].u <= u) j++;
-          const a = sk[j];
-          const b = sk[j + 1];
-          if (!b || b.cut) return {pos: a.pos, target: a.target, fov: a.fov};
-          const w = ez((u - a.u) / Math.max(1e-6, b.u - a.u));
-          return {pos: L(a.pos, b.pos, w), target: L(a.target, b.target, w), fov: a.fov + (b.fov - a.fov) * w};
-        }
+        // explicit shots per segment (host Shorts)
+        const shotCam = shotAt((tl as unknown as {look?: {shots?: Shots}}).look?.shots, segs, vt);
+        if (shotCam) return shotCam;
         // rider face close-ups: 'face' segments, and the first part of the answer (camera rides with the cart)
         const fs = (tl as unknown as {look?: {faceShot?: {head: V3; cam: V3; fov?: number; winner?: number}}}).look?.faceShot;
         if (fs && (cur.kind === 'face' || (cur.kind === 'winner' && vt < cur.from + (fs.winner ?? 0)))) {

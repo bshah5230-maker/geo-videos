@@ -1,0 +1,376 @@
+// Character motion for the stick rig: a pure function of time (deterministic, so any frame can be rendered alone).
+// Layers, bottom to top:
+//   1. base: constant idle (breathing, weight shift, micro head drift) or sampled motion clips (retargeted library)
+//   2. gestures: authored poses (joint angles) blended hold-then-move, with anticipation + overshoot (back easing),
+//      per-chain overlap (head leads, elbows/wrists follow 2-3 frames later)
+//   3. look-at: head follows a target through a critically damped spring; eyes lead (faster), residual goes to the eyes
+//   4. IK: analytic two-bone IK for legs (feet planted on the floor, soles flat) and for a gripping hand
+//   5. secondary: spring on the backpack (follow-through after the body moves)
+// Steps: a turn moves the feet in two small lifted steps while the body yaw eases round.
+import * as THREE from 'three';
+import type {Face, Joints, JointName, LiveFace, Pose} from './StickPilot';
+
+const D = Math.PI / 180;
+const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+const smooth = (x: number) => {
+  const u = clamp(x, 0, 1);
+  return u * u * (3 - 2 * u);
+};
+// ease-in-out-back: a little anticipation at the start, a little overshoot at the end (c ~ 1.1 => ~4-5 %)
+const backInOut = (x: number, c1 = 1.1) => {
+  const u = clamp(x, 0, 1);
+  const c2 = c1 * 1.525;
+  return u < 0.5 ? ((2 * u) ** 2 * ((c2 + 1) * 2 * u - c2)) / 2 : ((2 * u - 2) ** 2 * ((c2 + 1) * (u * 2 - 2) + c2) + 2) / 2;
+};
+// deterministic hash noise
+const hash = (n: number) => {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+const vnoise = (t: number, seed: number) => {
+  const i = Math.floor(t);
+  const f = t - i;
+  const a = hash(i + seed * 17.3);
+  const b = hash(i + 1 + seed * 17.3);
+  return (a + (b - a) * smooth(f)) * 2 - 1;
+};
+
+// ---- rig dimensions (metres), matching StickPilot
+export const RIG = {pelvisY: 0.95, hipX: 0.075, thigh: 0.44, shin: 0.4, ankleToSole: 0.07, shoulderY: 0.44, shoulderX: 0.075, upper: 0.3, fore: 0.25, neckY: 0.55, headC: 0.13};
+
+// ---- pose angles -> joint quaternions (same conventions as StickPilot)
+const eul = (x: number, y: number, z: number, o: THREE.EulerOrder = 'XYZ') => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z, o));
+export const poseQuats = (p: Pose): Required<Pick<Joints, 'pelvis' | 'spine' | 'head' | 'shoulderL' | 'shoulderR' | 'elbowL' | 'elbowR' | 'hipL' | 'hipR' | 'kneeL' | 'kneeR'>> => {
+  const rt = p.root ?? {};
+  const sp = p.spine ?? {};
+  const hd = p.head ?? {};
+  const arm = (a: Pose['armL'] = {}, side: number) => eul(-(a.fwd ?? 0) * D, (a.twist ?? 0) * D * side, (a.out ?? 12) * D * side, 'YXZ');
+  const leg = (l: Pose['legL'] = {}, side: number) => eul(-(l.fwd ?? 0) * D, 0, (l.out ?? 3) * D * side, 'YXZ');
+  return {
+    pelvis: eul((rt.rx ?? 0) * D, (rt.ry ?? 0) * D, (rt.rz ?? 0) * D, 'YXZ'),
+    spine: eul((sp.x ?? 0) * D, 0, (sp.z ?? 0) * D),
+    head: eul((hd.x ?? 0) * D, (hd.y ?? 0) * D, (hd.z ?? 0) * D, 'YXZ'),
+    shoulderL: arm(p.armL, 1),
+    shoulderR: arm(p.armR, -1),
+    elbowL: eul(-(p.armL?.elbow ?? 8) * D, 0, 0),
+    elbowR: eul(-(p.armR?.elbow ?? 8) * D, 0, 0),
+    hipL: leg(p.legL, 1),
+    hipR: leg(p.legR, -1),
+    kneeL: eul((p.legL?.knee ?? 0) * D, 0, 0),
+    kneeR: eul((p.legR?.knee ?? 0) * D, 0, 0),
+  };
+};
+
+export type MotionKey = {t: number; pose: string; lever?: number; dur?: number};
+export type LookKey = {t: number; target: 'camera' | 'question' | 'ball' | 'lever' | [number, number, number] | null};
+export type GripKey = {t: number; hand: 'L' | 'R'; on: boolean};
+export type StepKey = {t: number; yaw: number; dur?: number};
+export type MotionConfig = {
+  poses: Record<string, Pose>;
+  at: [number, number, number];
+  yaw?: number;
+  keys: MotionKey[];
+  look?: LookKey[];
+  grip?: GripKey[];
+  steps?: StepKey[];
+  stance?: number; // half distance between the feet (m)
+  lever?: {at: [number, number, number]; len?: number; ready?: number; pulled?: number; height?: number};
+};
+export type World = {
+  camAt: (vt: number) => {pos: THREE.Vector3; target: THREE.Vector3; fov: number};
+  objAt?: (key: string, vt: number) => THREE.Vector3 | null;
+};
+
+// per-joint timing offsets (s): negative = leads. Head leads, hands trail (overlap / follow-through)
+const DELAY: Partial<Record<JointName, number>> = {head: -0.05, pelvis: 0, spine: 0.0, shoulderL: 0.02, shoulderR: 0.02, elbowL: 0.07, elbowR: 0.07, hipL: 0, hipR: 0, kneeL: 0, kneeR: 0};
+const BACKY: Partial<Record<JointName, boolean>> = {head: true, shoulderL: true, shoulderR: true, elbowL: true, elbowR: true, spine: true};
+
+// which key interval is active at t (hold, then move during the last `dur` seconds before each key)
+const keyBlend = (keys: MotionKey[], t: number) => {
+  let i = 0;
+  while (i < keys.length - 1 && keys[i + 1].t - (keys[i + 1].dur ?? 0.38) <= t) i++;
+  const a = keys[i];
+  const b = keys[Math.min(keys.length - 1, i + 1)];
+  if (b === a) return {a, b, x: 0};
+  const dur = b.dur ?? 0.38;
+  return {a, b, x: (t - (b.t - dur)) / dur};
+};
+
+const gesture = (cfg: MotionConfig, t: number) => {
+  const out: Partial<Record<JointName, THREE.Quaternion>> = {};
+  const qs = new Map<string, ReturnType<typeof poseQuats>>();
+  const q = (name: string) => {
+    if (!qs.has(name)) qs.set(name, poseQuats(cfg.poses[name] ?? {}));
+    return qs.get(name)!;
+  };
+  for (const j of ['pelvis', 'spine', 'head', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR'] as JointName[]) {
+    const {a, b, x} = keyBlend(cfg.keys, t - (DELAY[j] ?? 0));
+    const dur = b.dur ?? 0.38;
+    const w = BACKY[j] ? backInOut(x) : smooth(x);
+    void dur;
+    const qa = (q(a.pose) as Record<string, THREE.Quaternion>)[j];
+    const qb = (q(b.pose) as Record<string, THREE.Quaternion>)[j];
+    // slerp beyond [0,1] for anticipation/overshoot
+    out[j] = w >= 0 && w <= 1 ? qa.clone().slerp(qb, w) : extrap(qa, qb, w);
+  }
+  const {a, b, x} = keyBlend(cfg.keys, t);
+  const w = smooth(x);
+  const pa = cfg.poses[a.pose] ?? {};
+  const pb = cfg.poses[b.pose] ?? {};
+  const crouch = (pa.root?.y ?? 0) * (1 - w) + (pb.root?.y ?? 0) * w;
+  const lever = (a.lever ?? 0) * (1 - backInOut(x, 0.6)) + (b.lever ?? a.lever ?? 0) * backInOut(x, 0.6);
+  const face: [Face, Face, number] = [pa.face ?? 'neutral', pb.face ?? 'neutral', clamp((x - 0.35) / 0.3, 0, 1)];
+  const thumbs = {L: !!(x < 0.5 ? pa.armL?.thumb : pb.armL?.thumb), R: !!(x < 0.5 ? pa.armR?.thumb : pb.armR?.thumb)};
+  return {q: out, crouch, lever, face, thumbs};
+};
+const extrap = (qa: THREE.Quaternion, qb: THREE.Quaternion, w: number) => {
+  // q(w) = qa * (qa^-1 qb)^w  for w outside [0,1]
+  const d = qa.clone().invert().multiply(qb);
+  if (d.w < 0) d.set(-d.x, -d.y, -d.z, -d.w);
+  const ang = 2 * Math.acos(clamp(d.w, -1, 1));
+  if (ang < 1e-6) return qa.clone();
+  const ax = new THREE.Vector3(d.x, d.y, d.z).normalize();
+  return qa.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ax, ang * w));
+};
+
+// body yaw + feet anchors from the step keys (world)
+const stepsAt = (cfg: MotionConfig, t: number) => {
+  const y0 = (cfg.yaw ?? 0) * D;
+  const st = cfg.stance ?? 0.11;
+  const ks = cfg.steps ?? [];
+  let yaw = y0;
+  let fromYaw = y0;
+  let lift = {L: 0, R: 0};
+  let footYaw = {L: y0, R: y0};
+  for (const k of ks) {
+    const dur = k.dur ?? 0.5;
+    const to = k.yaw * D;
+    if (t >= k.t) {
+      yaw = to;
+      footYaw = {L: to, R: to};
+      fromYaw = to;
+      continue;
+    }
+    if (t > k.t - dur) {
+      const x = (t - (k.t - dur)) / dur;
+      yaw = fromYaw + (to - fromYaw) * smooth(x);
+      // two quick steps: the foot on the turn side first
+      const first: 'L' | 'R' = to > fromYaw ? 'L' : 'R';
+      const second: 'L' | 'R' = first === 'L' ? 'R' : 'L';
+      const x1 = clamp(x / 0.5, 0, 1);
+      const x2 = clamp((x - 0.45) / 0.55, 0, 1);
+      footYaw = {...footYaw, [first]: fromYaw + (to - fromYaw) * smooth(x1), [second]: fromYaw + (to - fromYaw) * smooth(x2)} as {L: number; R: number};
+      lift = {...lift, [first]: Math.sin(Math.PI * x1) * 0.07, [second]: Math.sin(Math.PI * x2) * 0.07} as {L: number; R: number};
+    }
+    break;
+  }
+  const c = new THREE.Vector3(...cfg.at);
+  const foot = (side: 'L' | 'R') => {
+    const s = side === 'L' ? 1 : -1;
+    const fy = footYaw[side];
+    return {pos: c.clone().add(new THREE.Vector3(Math.cos(fy) * st * s, lift[side], -Math.sin(fy) * st * s)), yaw: fy};
+  };
+  return {yaw, feet: {L: foot('L'), R: foot('R')}, lift};
+};
+
+// analytic two-bone IK. Returns the upper joint's world quaternion and the hinge angle (rad).
+// bendSign +1: lower bone bends toward the joint's local +z (elbow); -1: toward -z (knee)
+const twoBone = (S: THREE.Vector3, T: THREE.Vector3, a: number, b: number, pole: THREE.Vector3, bendSign: 1 | -1) => {
+  const dv = T.clone().sub(S);
+  const c = clamp(dv.length(), Math.abs(a - b) + 1e-4, (a + b) * 0.9995);
+  const u = dv.normalize();
+  const w = pole.clone().sub(u.clone().multiplyScalar(pole.dot(u)));
+  if (w.lengthSq() < 1e-9) w.set(0, 0, 1);
+  w.normalize();
+  const alpha = Math.acos(clamp((a * a + c * c - b * b) / (2 * a * c), -1, 1));
+  const E = S.clone().add(u.clone().multiplyScalar(a * Math.cos(alpha))).add(w.clone().multiplyScalar(a * Math.sin(alpha)));
+  const Tc = S.clone().add(u.clone().multiplyScalar(c));
+  const y = S.clone().sub(E).normalize(); // bone runs along local -y
+  const d = Tc.clone().sub(E).normalize();
+  const cosT = -d.dot(y);
+  let z = d.clone().add(y.clone().multiplyScalar(cosT));
+  if (z.lengthSq() < 1e-9) z = w.clone();
+  z.normalize().multiplyScalar(bendSign);
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  z = new THREE.Vector3().crossVectors(x, y).normalize();
+  const m = new THREE.Matrix4().makeBasis(x, y, z);
+  return {q: new THREE.Quaternion().setFromRotationMatrix(m), hinge: Math.acos(clamp(cosT, -1, 1)), E};
+};
+
+export type MotionState = {joints: Joints; pelvisPos: [number, number, number]; rootPos: [number, number, number]; rootYaw: number; live: LiveFace; lever: number; thumbs: {L: boolean; R: boolean}};
+
+const leverGrip = (cfg: MotionConfig, lever: number) => {
+  const lv = cfg.lever;
+  if (!lv) return null;
+  const y0 = (cfg.yaw ?? 0) * D;
+  const len = lv.len ?? 1.1;
+  const ang = ((lv.ready ?? 15) * (1 - lever) + (lv.pulled ?? -30) * lever) * D;
+  const local = new THREE.Vector3(lv.at[0], lv.at[1] + (lv.height ?? 0.12) + len * Math.cos(ang), lv.at[2] + len * Math.sin(ang));
+  return local.applyAxisAngle(new THREE.Vector3(0, 1, 0), y0).add(new THREE.Vector3(...cfg.at));
+};
+
+const lookTarget = (cfg: MotionConfig, world: World, t: number): THREE.Vector3 | null => {
+  const ks = cfg.look ?? [];
+  let k: LookKey | undefined;
+  for (const x of ks) if (x.t <= t) k = x;
+  if (!k || !k.target) return null;
+  const tg = k.target;
+  if (Array.isArray(tg)) return new THREE.Vector3(...tg);
+  if (tg === 'camera') return world.camAt(t).pos.clone();
+  if (tg === 'question') {
+    // a point in front of the camera where the question box sits (upper part of the frame)
+    const c = world.camAt(t);
+    const f = c.target.clone().sub(c.pos).normalize();
+    const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+    const u = new THREE.Vector3().crossVectors(r, f);
+    const th = Math.tan(((c.fov / 2) * Math.PI) / 180);
+    const dd = Math.min(1.6, c.pos.distanceTo(c.target) * 0.45); // a point between the camera and the subject
+    return c.pos.clone().add(f.clone().multiplyScalar(dd)).add(u.multiplyScalar(dd * th * 0.62)).add(r.multiplyScalar(-dd * th * 0.15));
+  }
+  if (tg === 'lever') return leverGrip(cfg, gesture(cfg, t).lever);
+  if (tg === 'ball') return world.objAt?.('A', t) ?? null;
+  return null;
+};
+
+// head yaw/pitch wanted (radians, relative to the body yaw), clamped
+const headWant = (cfg: MotionConfig, world: World, t: number, yaw: number): [number, number, number] => {
+  const tg = lookTarget(cfg, world, t);
+  if (!tg) return [0, 0, 0];
+  const head = new THREE.Vector3(...cfg.at).add(new THREE.Vector3(0, 1.62, 0));
+  const d = tg.sub(head).applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw);
+  const hy = Math.atan2(d.x, d.z);
+  const hp = Math.atan2(d.y, Math.hypot(d.x, d.z));
+  return [hy, hp, 1];
+};
+
+// critically damped springs integrated from t = 0 (deterministic for any frame)
+const springs = (cfg: MotionConfig, world: World, t: number) => {
+  const dt = 1 / 60;
+  let hy = 0;
+  let hyv = 0;
+  let hp = 0;
+  let hpv = 0;
+  let ey = 0;
+  let ep = 0;
+  let pk = 0;
+  let pkv = 0;
+  let prevZ = 0;
+  let prevV = 0;
+  const n = Math.max(1, Math.round(t / dt));
+  const w0 = headWant(cfg, world, 0, stepsAt(cfg, 0).yaw);
+  hy = clamp(w0[0], -1.2, 1.2) * w0[2];
+  hp = clamp(w0[1], -0.6, 0.5) * w0[2];
+  ey = hy;
+  ep = hp;
+  for (let k = 1; k <= n; k++) {
+    const tk = k * dt;
+    const yaw = stepsAt(cfg, tk).yaw;
+    const [wy, wp, on] = headWant(cfg, world, tk, yaw);
+    const ty = clamp(wy, -1.2, 1.2) * on;
+    const tp = clamp(wp, -0.6, 0.5) * on;
+    // eyes: fast (they lead); head: slower spring
+    const we = 40;
+    ey += (ty - ey) * (1 - Math.exp(-we * dt));
+    ep += (tp - ep) * (1 - Math.exp(-we * dt));
+    const wh = 9;
+    hyv += (wh * wh * (ty - hy) - 2 * wh * hyv) * dt;
+    hy += hyv * dt;
+    hpv += (wh * wh * (tp - hp) - 2 * wh * hpv) * dt;
+    hp += hpv * dt;
+    // backpack: driven by the chest's forward acceleration (spine pitch * torso length + crouch)
+    const g = gesture(cfg, tk);
+    const e = new THREE.Euler().setFromQuaternion(g.q.spine!, 'XYZ');
+    const z = Math.sin(e.x) * 0.45;
+    const v = (z - prevZ) / dt;
+    const acc = k > 2 ? (v - prevV) / dt : 0;
+    prevZ = z;
+    prevV = v;
+    const wp2 = 11;
+    const zeta = 0.35; // under-damped: it swings and settles
+    pkv += (-wp2 * wp2 * pk - 2 * zeta * wp2 * pkv + acc * 1.6) * dt;
+    pk += pkv * dt;
+  }
+  return {hy, hp, ey, ep, pack: clamp(pk, -0.5, 0.5)};
+};
+
+export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionState => {
+  const g = gesture(cfg, t);
+  const st = stepsAt(cfg, t);
+  const sp = springs(cfg, world, t);
+  const yawQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), st.yaw);
+  const root = new THREE.Vector3(...cfg.at);
+
+  // ---- idle layer (always on): breathing, weight shift, micro head drift
+  const breath = Math.sin((2 * Math.PI * t) / 3.4);
+  const shift = Math.sin((2 * Math.PI * t) / 6.1 + 0.7);
+  const stepping = Math.max(st.lift.L, st.lift.R) > 0;
+  const pelvis = new THREE.Vector3(shift * 0.022 + (st.lift.L > 0 ? -0.03 : st.lift.R > 0 ? 0.03 : 0), RIG.pelvisY - 0.055 + g.crouch * 0.6 + breath * 0.004 - (stepping ? 0.015 : 0), 0);
+  const pelvisQ = g.q.pelvis!.clone().multiply(eul(0, 0, -shift * 2.2 * D));
+  const spineQ = g.q.spine!.clone().multiply(eul(breath * 1.3 * D, 0, shift * 2.6 * D));
+
+  // ---- head: gesture head * look (spring) * micro drift
+  const drift = eul(vnoise(t * 0.7, 3) * 2.2 * D, vnoise(t * 0.5, 7) * 3 * D, 0, 'YXZ');
+  const look = eul(-sp.hp, sp.hy, 0, 'YXZ');
+  const lookOn = lookTarget(cfg, world, t) ? 0.85 : 0;
+  const headQ = g.q.head!.clone().slerp(look, lookOn).multiply(drift);
+
+  // ---- world transforms needed by IK (root-local frame: x right of the body, z forward)
+  const pelvisW = new THREE.Matrix4().compose(pelvis, pelvisQ, new THREE.Vector3(1, 1, 1));
+  const spineW = pelvisW.clone().multiply(new THREE.Matrix4().makeRotationFromQuaternion(spineQ));
+  const toLocal = (wp: THREE.Vector3) => wp.clone().sub(root).applyQuaternion(yawQ.clone().invert());
+
+  const joints: Joints = {pelvis: pelvisQ, spine: spineQ, head: headQ};
+
+  // ---- legs: feet planted (IK), soles flat, knees forward
+  for (const side of ['L', 'R'] as const) {
+    const s = side === 'L' ? 1 : -1;
+    const hip = new THREE.Vector3(RIG.hipX * s, 0, 0).applyMatrix4(pelvisW);
+    const f = st.feet[side];
+    const ankle = toLocal(f.pos).add(new THREE.Vector3(0, RIG.ankleToSole, -0.0));
+    const pole = new THREE.Vector3(Math.sin(f.yaw - st.yaw) + 0.08 * s, 0, Math.cos(f.yaw - st.yaw)); // knee points where the foot points
+    const ik = twoBone(hip, ankle, RIG.thigh, RIG.shin, pole, -1);
+    const parentQ = new THREE.Quaternion().setFromRotationMatrix(pelvisW);
+    const hipQ = parentQ.clone().invert().multiply(ik.q);
+    const kneeQ = eul(ik.hinge, 0, 0);
+    const shinWorld = ik.q.clone().multiply(kneeQ);
+    const footQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.yaw - st.yaw);
+    joints[side === 'L' ? 'hipL' : 'hipR'] = hipQ;
+    joints[side === 'L' ? 'kneeL' : 'kneeR'] = kneeQ;
+    joints[side === 'L' ? 'ankleL' : 'ankleR'] = shinWorld.clone().invert().multiply(footQ);
+  }
+
+  // ---- arms: gesture, or IK onto the lever grip while gripping
+  const grip = leverGrip(cfg, g.lever);
+  for (const side of ['L', 'R'] as const) {
+    const s = side === 'L' ? 1 : -1;
+    const sh = (side === 'L' ? 'shoulderL' : 'shoulderR') as JointName;
+    const el = (side === 'L' ? 'elbowL' : 'elbowR') as JointName;
+    let w = 0;
+    for (const k of cfg.grip ?? []) if (k.hand === side) w = k.on ? smooth((t - (k.t - 0.25)) / 0.25) : w > 0 ? 1 - smooth((t - k.t) / 0.2) : 0;
+    let shQ = g.q[sh]!;
+    let elQ = g.q[el]!;
+    if (w > 0.001 && grip) {
+      const S = new THREE.Vector3(RIG.shoulderX * s, RIG.shoulderY, 0).applyMatrix4(spineW);
+      const T = toLocal(grip).add(new THREE.Vector3(0, 0.035, -0.02));
+      const pole = new THREE.Vector3(0.6 * s, -0.5, -0.6);
+      const ik = twoBone(S, T, RIG.upper, RIG.fore, pole, 1);
+      const parentQ = new THREE.Quaternion().setFromRotationMatrix(spineW);
+      const ikSh = parentQ.clone().invert().multiply(ik.q);
+      const ikEl = eul(-ik.hinge, 0, 0);
+      shQ = shQ.clone().slerp(ikSh, w);
+      elQ = elQ.clone().slerp(ikEl, w);
+    }
+    joints[sh] = shQ;
+    joints[el] = elQ;
+  }
+  joints.pack = eul(sp.pack, 0, 0);
+
+  // ---- face: cross-fade, eyes toward the look target, blinks (every 2.5-4.5 s, and on a change of expression)
+  let blink = 0;
+  for (let b = 0.9, i = 0; b < t + 0.2; i++, b += 2.5 + hash(i) * 2) blink = Math.max(blink, 1 - Math.abs(t - b) / 0.08);
+  const changeAt = keyBlend(cfg.keys, t);
+  if (changeAt.a.pose !== changeAt.b.pose && cfg.poses[changeAt.a.pose]?.face !== cfg.poses[changeAt.b.pose]?.face) blink = Math.max(blink, 1 - Math.abs(changeAt.x - 0.5) / 0.18);
+  const live: LiveFace = {a: g.face[0], b: g.face[1], u: g.face[2], look: [clamp((sp.ey - sp.hy) * 90, -22, 22), clamp(-(sp.ep - sp.hp) * 80, -14, 14)], blink: clamp(blink, 0, 1)};
+
+  return {joints, pelvisPos: [pelvis.x, pelvis.y, pelvis.z], rootPos: [root.x, root.y, root.z], rootYaw: st.yaw, live, lever: g.lever, thumbs: g.thumbs};
+};
