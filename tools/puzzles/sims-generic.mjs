@@ -858,12 +858,15 @@ export function hingedBoard(pz) {
   const dt = 1 / 4800;
   const w = world(dt);
   floor(w, 0.6, 0.2);
-  const L = P.L;
+  // `scale` (default 1) builds the SAME geometry bigger (full-scale Shorts). Every length scales, densities
+  // stay, so every mass ratio is unchanged and the outcome is identical; times scale with sqrt(scale).
+  const s = P.scale ?? 1;
+  const L = P.L * s;
   const th = (P.angleDeg * Math.PI) / 180;
-  const T = 0.02;
-  const W = 0.18;
-  const baseH = 0.04;
-  w.createCollider(RAPIER.ColliderDesc.cuboid(L / 2 + 0.05, baseH / 2, W / 2).setTranslation(L / 2, baseH / 2, 0).setFriction(0.6)); // base board
+  const T = 0.02 * s;
+  const W = 0.18 * s;
+  const baseH = 0.04 * s;
+  w.createCollider(RAPIER.ColliderDesc.cuboid(L / 2 + 0.05 * s, baseH / 2, W / 2).setTranslation(L / 2, baseH / 2, 0).setFriction(0.6)); // base board
   const anchor = w.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, baseH + T / 2, 0));
   // board frame: local x along the board from the hinge
   const cx = (L / 2) * Math.cos(th);
@@ -871,10 +874,11 @@ export function hingedBoard(pz) {
   const board = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(cx, cy, 0).setRotation(qZ(th)).setCanSleep(false).setCcdEnabled(true));
   w.createCollider(RAPIER.ColliderDesc.cuboid(L / 2, T / 2, W / 2).setDensity(600).setFriction(0.5), board);
   // cup (open box, light) at P.cupAt from the hinge; tee platform at the free end (stays level at the start angle)
-  const cupR = P.cupR;
-  const cupH = Math.max(0.06, 1.1 * P.r); // walls taller than the ball's radius, or it can't stay in
-  const cupX = P.cupAt - L / 2;
-  const wall = 0.004;
+  const cupR = P.cupR * s;
+  const r = P.r * s;
+  const cupH = Math.max(0.06 * s, 1.1 * r); // walls taller than the ball's radius, or it can't stay in
+  const cupX = P.cupAt * s - L / 2;
+  const wall = 0.004 * s;
   const light = 50;
   const parts = [
     [cupX, T / 2 + wall / 2, 0, cupR, wall / 2, cupR],
@@ -884,17 +888,17 @@ export function hingedBoard(pz) {
     [cupX, T / 2 + cupH / 2, cupR, cupR, cupH / 2, wall / 2],
   ];
   for (const [x, y, z, hx, hy, hz] of parts) w.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz).setTranslation(x, y, z).setDensity(light).setFriction(0.5).setRestitution(0.05), board);
-  const teeH = P.teeH;
+  const teeH = P.teeH * s;
+  const e = 0.01 * s;
   // tee post + small level platform at the end
-  w.createCollider(RAPIER.ColliderDesc.cuboid(0.004, teeH / 2, 0.004).setTranslation(L / 2 - 0.01, T / 2 + teeH / 2, 0).setDensity(light), board);
-  w.createCollider(RAPIER.ColliderDesc.cuboid(0.02, 0.002, 0.02).setTranslation(L / 2 - 0.01, T / 2 + teeH, 0).setRotation(qZ(-th)).setDensity(light).setFriction(1.0), board);
+  w.createCollider(RAPIER.ColliderDesc.cuboid(0.004 * s, teeH / 2, 0.004 * s).setTranslation(L / 2 - e, T / 2 + teeH / 2, 0).setDensity(light), board);
+  w.createCollider(RAPIER.ColliderDesc.cuboid(0.02 * s, 0.002 * s, 0.02 * s).setTranslation(L / 2 - e, T / 2 + teeH, 0).setRotation(qZ(-th)).setDensity(light).setFriction(1.0), board);
   w.createImpulseJoint(RAPIER.JointData.revolute({x: 0, y: 0, z: 0}, {x: -L / 2, y: 0, z: 0}, {x: 0, y: 0, z: 1}), anchor, board, true);
   // ball resting on the platform
-  const plat = {x: L / 2 - 0.01, y: T / 2 + teeH + 0.002};
+  const plat = {x: L / 2 - e, y: T / 2 + teeH + 0.002 * s};
   const bx = cx + plat.x * Math.cos(th) - plat.y * Math.sin(th);
   const by = cy + plat.x * Math.sin(th) + plat.y * Math.cos(th);
-  const r = P.r;
-  const ballB = ball(w, {x: bx, y: by + r + 0.0005, r, m: 0.045, rest: 0.1, fric: 0.6, ccd: true});
+  const ballB = ball(w, {x: bx, y: by + r + 0.0005 * s, r, m: 0.045 * s ** 3, rest: 0.1, fric: 0.6, ccd: true});
   const bodies = [board, ballB];
   // let the ball settle on the platform with the board held (0.2 s, not recorded), then release
   board.setBodyType(RAPIER.RigidBodyType.Fixed, true);
@@ -903,6 +907,7 @@ export function hingedBoard(pz) {
   let tipAcc = null;
   const tipY = [];
   let landed = null;
+  let ballIn = null;
   const rec = runRec(w, bodies, P.duration ?? 1.4, dt, (t, k) => {
     const q = board.rotation();
     const ang = 2 * Math.atan2(q.z, q.w);
@@ -918,25 +923,64 @@ export function hingedBoard(pz) {
   const lx = (bp.x - bc.x) * Math.cos(ang) + (bp.y - bc.y) * Math.sin(ang);
   const ly = -(bp.x - bc.x) * Math.sin(ang) + (bp.y - bc.y) * Math.cos(ang);
   const inCup = Math.abs(lx - cupX) < cupR && Math.abs(bp.z) < cupR && ly < T / 2 + cupH && ly > 0;
+  // optional: the board's free tip as its own recorded track (a trail marker, drawn as a trail only)
+  const objs = [];
+  if (P.tipTrail) {
+    const fb = rec.frames[0];
+    const tip = [];
+    const V = new RAPIER.Vector3(0, 0, 0);
+    void V;
+    for (let j = 0; j < fb.length; j += 7) {
+      const [x, y, z, qx, qy, qz, qw] = fb.slice(j, j + 7);
+      const a2 = 2 * Math.atan2(qz, qw);
+      void qx;
+      void qy;
+      tip.push(x + (L / 2) * Math.cos(a2) - (T / 2) * Math.sin(a2), y + (L / 2) * Math.sin(a2) + (T / 2) * Math.cos(a2), z, 0, 0, 0, 1);
+    }
+    rec.frames.push(tip);
+    objs.push({key: 'TIP', shape: 'sphere', size: [0.02 * s], color: P.tipTrail, look: 'marker', trail: true});
+  }
+  // the ball's arrival in the cup (for the answer timing): first recorded frame inside the cup
+  {
+    const fb = rec.frames[1];
+    const f0 = rec.frames[0];
+    for (let j = 0; j < fb.length; j += 7) {
+      const a2 = 2 * Math.atan2(f0[j + 5], f0[j + 6]);
+      const dx = fb[j] - f0[j];
+      const dy = fb[j + 1] - f0[j + 1];
+      const lx2 = dx * Math.cos(a2) + dy * Math.sin(a2);
+      const ly2 = -dx * Math.sin(a2) + dy * Math.cos(a2);
+      if (Math.abs(lx2 - cupX) < cupR && ly2 < T / 2 + cupH) {
+        ballIn = j / 7 / REC_HZ;
+        break;
+      }
+    }
+  }
+  void ballIn;
   // theory (uniform rod about its end): tip vertical acceleration = (3/2) g cos²θ at release
   const tipTheory = 1.5 * G * Math.cos(th) ** 2;
-  const verify = {sim: 'hinged-board', tipAccelSim_g: tipAcc && r5(tipAcc / G), tipAccelTheory_g: r5(tipTheory / G), ballInCup: inCup, boardFlatAt: landed && r5(landed)};
+  const verify = {sim: 'hinged-board', scale: s, tipAccelSim_g: tipAcc && r5(tipAcc / G), tipAccelTheory_g: r5(tipTheory / G), ballInCup: inCup, ballEntersCupAt: ballIn && r5(ballIn), boardFlatAt: landed && r5(landed)};
   verify.pass = inCup && tipAcc !== null && rel(tipAcc, tipTheory) < 0.08;
+  const C = P.colors ?? {board: '#ffd23f', cup: '#ff3c78', ball: '#2ec4b6'};
+  const k = (v) => v * s;
   return {
     out: out('hinged-board', rec, [
-      {key: 'BOARD', shape: 'compound', noSize: true, color: '#ffd23f', parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: '#ffd23f'}, ...parts.map(([x, y, z, hx, hy, hz]) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: '#ff3c78'})), {shape: 'box', size: [0.008, teeH, 0.008], pos: [L / 2 - 0.01, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
-      {key: 'A', shape: 'sphere', size: [r], color: '#2ec4b6', look: 'glossy', trail: true},
+      {key: 'BOARD', shape: 'compound', noSize: true, color: C.board, parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: C.board}, ...parts.map(([x, y, z, hx, hy, hz], j) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: j === 0 ? C.cupIn ?? C.cup : C.cup, ...(j > 0 && P.cupWallOpacity !== undefined ? {opacity: P.cupWallOpacity} : {})})), {shape: 'box', size: [0.008 * s, teeH, 0.008 * s], pos: [L / 2 - e, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
+      {key: 'A', shape: 'sphere', size: [r], color: C.ball, look: 'glossy', trail: true, ...(P.ballTrail ? {trailColor: P.ballTrail} : {})},
+      ...objs,
     ], {
       statics: [
-        {shape: 'box', size: [L + 0.1, baseH, W], pos: [L / 2, baseH / 2, 0], color: '#5b4fc9'},
-        {shape: 'cylinder', size: [0.012, W + 0.02], pos: [0, baseH + T / 2, 0], rot: [Math.PI / 2, 0, 0], color: '#ffffff', visualOnly: true},
-        {shape: 'box', size: [0.015, by - 0.02, 0.015], pos: [L * Math.cos(th) - 0.04, (by - 0.02) / 2, 0.06], color: '#e8e6ff', visualOnly: true, hideAfter: 0},
+        {shape: 'box', size: [L + 0.1 * s, baseH, W], pos: [L / 2, baseH / 2, 0], color: C.base ?? '#5b4fc9'},
+        {shape: 'cylinder', size: [0.012 * s, W + 0.02 * s], pos: [0, baseH + T / 2, 0], rot: [Math.PI / 2, 0, 0], color: '#ffffff', visualOnly: true},
+        // the prop stick: holds the board until the release (hidden from the first moment of the fall)
+        {shape: 'box', size: [0.015 * s, by - 0.02 * s, 0.015 * s], pos: [L * Math.cos(th) - 0.04 * s, (by - 0.02 * s) / 2, 0.06 * s], color: C.prop ?? '#e8e6ff', visualOnly: true, hideAfter: 0},
       ],
-      grid: {pos: [0.5, 0, -0.5], w: 2.2, h: 1.0},
-      cams: {wide: {pos: [0.55, 0.45, 1.7], target: [0.5, 0.3, 0], fov: 44}, push: {pos: [0.55, 0.42, 1.45]}, reveal: {pos: [0.6, 0.38, 1.45], target: [0.55, 0.28, 0], fov: 44},
-        replay: {pos: [1.05, 0.16, 0.55], target: [0.78, 0.12, 0], fov: 50}, outro: {pos: [0.55, 0.42, 1.6], target: [0.5, 0.28, 0], fov: 44},
-        hook: {pos: [0.95, 0.34, 1.05], target: [0.6, 0.2, 0], fov: 46}},
-      events: [{t: r5(landed ?? 0.35), type: 'impact', key: 'BOARD', size: 0.6, pos: [0.8, 0.05, 0]}],
+      grid: {pos: [k(0.5), 0, k(-0.5)], w: k(2.2), h: k(1.0)},
+      cams: {wide: {pos: [k(0.55), k(0.45), k(1.7)], target: [k(0.5), k(0.3), 0], fov: 44}, push: {pos: [k(0.55), k(0.42), k(1.45)]}, reveal: {pos: [k(0.6), k(0.38), k(1.45)], target: [k(0.55), k(0.28), 0], fov: 44},
+        replay: {pos: [k(1.05), k(0.16), k(0.55)], target: [k(0.78), k(0.12), 0], fov: 50}, outro: {pos: [k(0.55), k(0.42), k(1.6)], target: [k(0.5), k(0.28), 0], fov: 44},
+        hook: {pos: [k(0.95), k(0.34), k(1.05)], target: [k(0.6), k(0.2), 0], fov: 46}},
+      events: [{t: r5(landed ?? 0.35), type: 'impact', key: 'BOARD', size: 0.6 * s, pos: [k(0.8), k(0.05), 0]}, ...(ballIn ? [{t: r5(ballIn), type: 'in-cup', key: 'A'}] : [])],
+      decisionStart: 0, // the release is the deciding moment: nothing may move before the pick
       diagram: {kind: 'strobe', words: 0, plane: 'xy', bodies: [1], tipOf: {body: 0, L, baseY: baseH + T / 2}, from: 0, to: (landed ?? 0.35) + 0.02, step: 0.03, ground: 0},
     }),
     verify,

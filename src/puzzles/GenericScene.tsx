@@ -194,7 +194,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
     const objs = g.objects.map((o) => {
       if (o.shape === 'sphere' && cine)
         // cinematic: plain glossy ball, soft highlights from the hall's lights (environment reflections)
-        return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({color: o.color === '#ff6b6b' ? '#d90f1a' : o.color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, emissive: new THREE.Color('#6a0008'), emissiveIntensity: 0.55, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
+        return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({color: o.color === '#ff6b6b' ? '#d90f1a' : o.color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, emissive: o.color === '#ff6b6b' || !o.color ? new THREE.Color('#6a0008') : new THREE.Color(o.color).multiplyScalar(0.12), emissiveIntensity: 0.55, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
       if (o.shape === 'sphere') {
         const tex = o.look === 'steel' || o.look === 'foam' ? undefined : ballTex(o.look, o.color, letters ? o.key : ''); // no letter when A/B/C are answers, not objects
         return {geo: new THREE.SphereGeometry(o.size![0], 48, 32), mat: material(o, tex), parts: null};
@@ -203,7 +203,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       return {
         geo: null,
         mat: null,
-        parts: (o.parts ?? []).map((p) => ({geo: new THREE.BoxGeometry(...(p.size as [number, number, number])), mat: new THREE.MeshStandardMaterial({color: p.color, roughness: 0.45}), pos: new THREE.Vector3(...(p.pos as [number, number, number]))})),
+        parts: (o.parts ?? []).map((p) => ({geo: new THREE.BoxGeometry(...(p.size as [number, number, number])), mat: new THREE.MeshStandardMaterial({color: p.color, roughness: 0.45, ...(cine ? {emissive: new THREE.Color(p.color), emissiveIntensity: 0.28} : {}), ...((p as {opacity?: number}).opacity !== undefined ? {transparent: true, opacity: (p as {opacity?: number}).opacity, depthWrite: false} : {})}), pos: new THREE.Vector3(...(p.pos as [number, number, number]))})),
       };
     });
     const statics = (g.statics ?? []).map((s) => {
@@ -260,6 +260,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
   const ghostA = portrait ? 0.16 : 0.32;
   const drawBody = (i: number, t: number, ghost?: number, key = '') => {
     if ((g.objects[i] as {look?: string}).look === 'pilot-cart') return null; // drawn with its rider by PilotCart
+    if ((g.objects[i] as {look?: string}).look === 'marker') return null; // a trail-only track (e.g. a board's tip)
     poseAt(sim, i, Math.max(0, t), P, Q);
     const r = res.objs[i];
     const pos = P.clone();

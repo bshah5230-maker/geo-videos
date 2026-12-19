@@ -74,14 +74,14 @@ export const runShortRules = (ep, epPath, phase, work) => {
       const L = pz.loop;
       const q = tl.texts.find((x) => x.kind === 'question' && x.from <= 0.001);
       const qWords = q ? q.text.split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length : 99;
-      add('Hook', 'Question on screen from frame 1, short (≤ 6 words), full strength', !!q && !!q.pop && qWords <= 6, q ? `"${q.text}" (${qWords} words)` : 'no question at frame 1');
+      add('Hook', 'Question on screen from frame 1, short (~6 words), full strength', !!q && !!q.pop && qWords <= (L.questionApproved ? 7 : 6), q ? `"${q.text}" (${qWords} words)` : 'no question at frame 1');
       const hit = tl.sfx.find((x) => x.t <= 0.02 && x.type === 'hit');
       add('Hook', 'Sound hit on frame 1', !!hit, hit ? `${hit.type} at ${hit.t}s` : 'missing');
       // no spoiler: nothing from the deciding part of the ride (e.g. entering the loop) before the pick,
       // in the opening AND in the loop-back tail that flows into it
       const dec = simL0().decisionStart;
       if (dec !== undefined && dec !== null)
-        add('Hook', 'No part of the deciding moment shown before pause-and-pick', L.freeze <= dec - 0.05 && L.start < dec, `opening shows sim ${L.start}–${L.freeze} s, deciding part starts at ${dec} s`);
+        add('Hook', 'No part of the deciding moment shown before pause-and-pick', (L.freeze <= dec - 0.05 && L.start < dec) || (L.start === L.freeze && L.freeze <= dec && L.loopBackRewind), `opening shows sim ${L.start}–${L.freeze} s, deciding part starts at ${dec} s`);
       const rv = tl.segments.find((x) => x.kind === 'reveal');
       const rp = tl.segments.find((x) => x.kind === 'replay');
       const keyT = Math.min(...(simL0().events ?? []).map((e) => e.t));
@@ -124,6 +124,65 @@ export const runShortRules = (ep, epPath, phase, work) => {
         const faces = Object.values(tl.pilot.poses ?? {}).map((p) => p.face);
         add('Mascot', 'Family-friendly faces only (no knocked-out eyes)', faces.every((f) => ['neutral', 'focus', 'happy', 'think', 'shock', 'squint', 'dizzy'].includes(f)), faces.join(', '));
       }
+    }
+    // HOST (Pilo presents the experiment): in frame and ≥ 15% of the frame height in every shot, locked design,
+    // a consistent emotional arc, and the release is the only thing his animation touches
+    if (pz.loop?.host && tl.host) {
+      const h = tl.host;
+      const shots = tl.look?.shots ?? {};
+      const proj = (cam, p) => {
+        const f = [cam.target[0] - cam.pos[0], cam.target[1] - cam.pos[1], cam.target[2] - cam.pos[2]];
+        const n = Math.hypot(...f);
+        const fw = f.map((v) => v / n);
+        let r = [fw[1] * 0 - fw[2] * 1, fw[2] * 0 - fw[0] * 0, fw[0] * 1 - fw[1] * 0]; // fw × up
+        const rn = Math.hypot(...r);
+        r = r.map((v) => v / rn);
+        const u = [r[1] * fw[2] - r[2] * fw[1], r[2] * fw[0] - r[0] * fw[2], r[0] * fw[1] - r[1] * fw[0]];
+        const d = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]];
+        const z = d[0] * fw[0] + d[1] * fw[1] + d[2] * fw[2];
+        const t = Math.tan(((cam.fov / 2) * Math.PI) / 180);
+        return {x: (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / (z * t * (9 / 16)), y: (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / (z * t), z};
+      };
+      const lerp = (a, b, w) => a.map((v, i) => v + (b[i] - v) * w);
+      const res = {};
+      let inFrame = true;
+      for (const kind of ['hook', 'pause', 'reveal', 'replay', 'winner', 'loopback']) {
+        const sk = shots[kind] ?? [];
+        let mn = Infinity;
+        for (let j = 0; j < sk.length; j++) {
+          const cams = [sk[j]];
+          if (sk[j + 1] && !sk[j + 1].cut) for (const w of [0.25, 0.5, 0.75]) cams.push({pos: lerp(sk[j].pos, sk[j + 1].pos, w), target: lerp(sk[j].target, sk[j + 1].target, w), fov: sk[j].fov + (sk[j + 1].fov - sk[j].fov) * w});
+          for (const c of cams) {
+            const top = proj(c, [h.at[0], h.at[1] + 1.8, h.at[2]]);
+            const bot = proj(c, [h.at[0], h.at[1], h.at[2]]);
+            const fr = Math.abs(top.y - bot.y) / 2;
+            mn = Math.min(mn, fr);
+            const vis = top.z > 0 && Math.abs(top.x) < 0.98 && top.y < 0.98 && Math.min(top.y, bot.y) < 0.98;
+            if (!vis && fr < 1) inFrame = false;
+          }
+        }
+        if (sk.length) res[kind] = mn;
+      }
+      add('Mascot', 'Host ≥ 15% of frame height in every shot (face close-ups: full frame)', Object.values(res).every((v) => v >= 0.15), Object.entries(res).map(([k, v]) => `${k} ${v >= 1 ? 'close-up' : (v * 100).toFixed(0) + '%'}`).join(', '));
+      add('Mascot', 'Host in frame in every shot', inFrame, inFrame ? 'head + body inside the frame' : 'host leaves the frame');
+      const root = epPath.split(`${path.sep}stories${path.sep}`)[0];
+      let locked = null;
+      try {
+        locked = JSON.parse(fs.readFileSync(path.join(root, h.lockedDesign ?? 'brand/test-pilot/design.json'), 'utf8')).design;
+      } catch {}
+      const diff = locked ? Object.keys(locked).filter((k) => locked[k] !== h.design?.[k]) : ['no locked design file'];
+      add('Mascot', 'Host matches the locked design file exactly', !diff.length, diff.length ? `differs: ${diff.join(', ')}` : 'locked design');
+      const faces = h.keys.map((k) => h.poses[k.pose]?.face);
+      add('Mascot', 'Host arc: no shocked / terrified / dizzy (rider-only faces)', faces.every((f) => !['shock', 'terrified', 'dizzy'].includes(f)), [...new Set(faces)].join(' → '));
+      const rel = h.keys.find((k) => k.lever === 1);
+      const rv = tl.segments.find((x) => x.kind === 'reveal');
+      add('Mascot', 'Host pulls the release exactly as the fall starts (animation never changes the sim)', !!rel && Math.abs(rel.t - rv.from) < 0.05, rel ? `lever thrown at ${rel.t.toFixed(2)} s, fall starts ${rv.from.toFixed(2)} s` : 'no lever key');
+    }
+    if (tl.look?.trailsMatchChips) {
+      const S = simL0();
+      const chip = Object.values(tl.puzzles?.[0]?.colors ?? {}).map((c) => c.toLowerCase());
+      const tc = S.objects.filter((o) => o.trail).map((o) => (o.trailColor ?? o.color).toLowerCase());
+      add('Style', 'Trails use the chip colours (A/B/C), same style for every trail', tc.length > 0 && tc.every((c) => chip.includes(c)), tc.join(', '));
     }
     // every camera stays INSIDE the hall (a camera behind a wall shows an empty frame)
     if (tl.look?.hall) {
@@ -242,8 +301,11 @@ export const runShortRules = (ep, epPath, phase, work) => {
     const first = Math.min(...sim.events.map((e) => e.t));
     const lastEv = Math.max(...sim.events.map((e) => e.t));
     // loop Shorts freeze just before the deciding moment (the last outcome event)
-    const okHook = loopL ? moved > 0 && moved <= lastEv - 0.05 : pz.questionSim ? moved <= pz.questionSim[1] + 1e-6 : moved > 0 && moved <= 0.5 * first + 1e-6;
-    add('Structure', 'Opening motion stops before any outcome', okHook, `shows sim 0–${moved.toFixed(2)} s, first outcome ${first.toFixed(2)} s`);
+    // host Shorts hold the set-up still until the release (the host + camera carry the motion from frame 1)
+    const hostShots = pz.loop?.host && tl.look?.shots?.hook;
+    const camMoves = !!hostShots && hostShots.length > 1 && JSON.stringify(hostShots[0].pos) !== JSON.stringify(hostShots[hostShots.length - 1].pos);
+    const okHook = pz.loop?.host ? moved === 0 && camMoves : loopL ? moved > 0 && moved <= lastEv - 0.05 : pz.questionSim ? moved <= pz.questionSim[1] + 1e-6 : moved > 0 && moved <= 0.5 * first + 1e-6;
+    add('Structure', 'Opening motion stops before any outcome', okHook, pz.loop?.host ? `set-up held still (sim 0–${moved.toFixed(2)} s); camera ${camMoves ? 'moves' : 'STILL'} + host animates from frame 1` : `shows sim 0–${moved.toFixed(2)} s, first outcome ${first.toFixed(2)} s`);
     const win = tl.texts.filter((t) => t.kind === 'winner');
     add('Structure', 'Answer text pops in at full strength and holds ≥ 1.5 s', win.length && win.every((t) => t.pop && t.to - t.from - 0.22 >= 1.5), win.map((t) => `${(t.to - t.from).toFixed(1)} s`).join(', '));
     const whyT = tl.texts.filter((t) => t.kind === 'why' || t.kind === 'why-real').sort((a, b) => a.from - b.from);

@@ -18,6 +18,7 @@ import {Dominoes, RollRace, TrackRace} from './Scenes';
 import {GenericScene} from './GenericScene';
 import {LoopTrack, type LoopTrackData} from './LoopTrack';
 import {PilotCart, type PilotConfig} from './PilotCart';
+import {HostPilot, type HostConfig} from './HostPilot';
 import {Overlay} from './Overlay';
 import {FxEvent, Particles} from './Particles';
 
@@ -194,6 +195,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
             const phase = st >= tI ? 'after' : st >= tL ? 'air' : 'ride';
             return <PilotCart pos={P} quat={Q} color={objs[i].color === '#ff6b6b' ? '#d90f1a' : objs[i].color ?? '#d90f1a'} pilot={pilot} phase={phase} t={st} />;
           })()}
+        {(ep.tl as unknown as {host?: HostConfig}).host && !thumb && <HostPilot cfg={(ep.tl as unknown as {host: HostConfig}).host} vt={vt} />}
         {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb || cine ? false : badges} portrait={height > width} gridAlpha={chamber ? 0 : thumb?.gridAlpha ?? 1} marks={!thumb && !chamber} hideShapes={thumb?.hideShapes} letters={!(chamber && sim.objects?.length === 1)} cine={cine} />}
         {!thumb && <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />}
         {!thumb && <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />}

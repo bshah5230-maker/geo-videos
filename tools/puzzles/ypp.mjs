@@ -53,7 +53,9 @@ export const yppChecks = (ep, epPath, {short = false} = {}) => {
   // a title must not give the answer away or promise more than happens
   const title = ep.title ?? pzs[0]?.loop?.title ?? '';
   const answers = pzs.flatMap((p) => [...(p.winner ?? []), p.loop?.answer].filter(Boolean)).map((w) => w.toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim()).filter((w) => w.length > 3);
-  const leaky = title && answers.some((a) => title.toUpperCase().replace(/[^A-Z0-9 ]/g, '').includes(a));
+  // an answer phrase that is also part of the question (e.g. "...land in the cup?" / "IN THE CUP!") is not a leak
+  const qText = pzs.flatMap((p) => [p.loop?.question, ...(Array.isArray(p.question) ? p.question : [p.question])]).filter(Boolean).join(' ').toUpperCase().replace(/[^A-Z0-9 ]/g, '');
+  const leaky = title && answers.some((a) => title.toUpperCase().replace(/[^A-Z0-9 ]/g, '').includes(a) && !qText.includes(a));
   add('5 GUIDELINES: honest title (no answer, no hype)', !leaky && !HYPE.test(title) && !FAKE_STAT.some((re) => re.test(title)), title || '(title set at upload)');
   add('5 GUIDELINES: thumbnail shows only the set-up, only what really happens (checked by eye)', !!ep.manual?.thumbnailHonest, '', true);
 
@@ -92,9 +94,10 @@ export const shortStyle = (ep) => {
   const z = ep.puzzles?.[0] ?? {};
   const f = z.frameShort ?? {};
   const lk = ep.look ?? {};
-  const hook = ep.layout === 'loop' ? (lk.wide?.pullBack ? (lk.wide.pullBack[0] > 0.5 ? 'closeup-action-then-scale-reveal' : 'closeup-motion-pullback') : 'instant-motion-challenge') : 'motion-question-rewind';
-  const camera = lk.camera === 'cinematic' ? (lk.wide ? 'wide-push-orbit-cut' : 'cine-push-orbit-cut') : f.static !== undefined ? 'locked' : f.revealFocusAfter ? 'track-switch' : f.revealFocus || f.replayFocus ? 'track-multi' : 'track';
-  const reveal = ep.layout === 'loop' ? (z.loop?.replay ? ((z.loop?.reveal?.[0]?.speed ?? 0) >= 0.95 ? 'freeze-pick-fullspeed-then-slowmo-replay' : 'freeze-pick-slowmo-replay') : 'freeze-pick-reveal-last') : ep.pacing === 'tight' ? 'slowmo-replay-shortwhy' : 'slowmo-replay-whycard';
+  const host = !!z.loop?.host;
+  const hook = host ? 'host-at-lever-swoop' : ep.layout === 'loop' ? (lk.wide?.pullBack ? (lk.wide.pullBack[0] > 0.5 ? 'closeup-action-then-scale-reveal' : 'closeup-motion-pullback') : 'instant-motion-challenge') : 'motion-question-rewind';
+  const camera = lk.shots ? 'host-dolly-side-profile' : lk.camera === 'cinematic' ? (lk.wide ? 'wide-push-orbit-cut' : 'cine-push-orbit-cut') : f.static !== undefined ? 'locked' : f.revealFocusAfter ? 'track-switch' : f.revealFocus || f.replayFocus ? 'track-multi' : 'track';
+  const reveal = host && z.loop?.reveal?.some((w) => w.shot === 'face') ? 'fullspeed-facecut-sideangle-slowmo' : ep.layout === 'loop' ? (z.loop?.replay ? ((z.loop?.reveal?.[0]?.speed ?? 0) >= 0.95 ? 'freeze-pick-fullspeed-then-slowmo-replay' : 'freeze-pick-slowmo-replay') : 'freeze-pick-reveal-last') : ep.pacing === 'tight' ? 'slowmo-replay-shortwhy' : 'slowmo-replay-whycard';
   return {hook, camera, reveal, ...(ep.shortStyle ?? {})};
 };
 

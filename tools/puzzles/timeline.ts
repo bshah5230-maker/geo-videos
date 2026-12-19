@@ -100,7 +100,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     tl.texts.push({from: 0, to: r3(bs.to), kind: 'question', text: L.question, pop: true, center: true});
     if (L.pauseText !== false) text(ps.from, ps.to, 'pause', 'PAUSE AND PICK!', true); // a Short may drop it (the countdown says it)
     // the set-up's key fact, readable on a phone, while the viewer picks (Bilal, 2026-12-19)
-    if (L.premise) tl.texts.push({from: r3(ps.from + 0.15), to: r3(ps.to), kind: 'premise', text: L.premise, pop: true, ...(L.premiseTop ? {top: L.premiseTop} : {})} as never);
+    if (L.premise) tl.texts.push({from: r3(ps.from + 0.15), to: r3(ps.to), kind: 'premise', text: L.premise, pop: true, ...(L.premiseTop ? {top: L.premiseTop} : {}), ...(L.premiseAlign ? {align: L.premiseAlign} : {}), ...(L.premiseMaxW ? {maxW: L.premiseMaxW} : {})} as never);
     tl.sfx.push({t: ps.from, type: 'pop', gain: 0.8});
     const step = Math.min(1, (T.pause - 0.75) / 3);
     [3, 2, 1].forEach((k, j) => {
@@ -164,13 +164,29 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
       const rate = (L.freeze - L.start) / T.build; // sim seconds per video second in the opening
       const lb = seg('loopback', T.loopBack ?? 0.5, pz.id, n);
       const s0 = Math.max(0, L.start - (lb.to - lb.from) * rate);
-      tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, s0], [lb.to, L.start]]});
+      // a still opening (nothing may move before the pick) loops with a fast REWIND of the real run back to the set-up
+      if (L.loopBackRewind) {
+        const last = tl.simMaps[tl.simMaps.length - 1].pts;
+        tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, last[last.length - 1][1]], [lb.to, L.start]]});
+        tl.sfx.push({t: lb.from, type: 'whoosh', gain: 0.7});
+      } else tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, s0], [lb.to, L.start]]});
       tl.texts.push({from: r3(lb.from + 0.04), to: r3(lb.to + 0.5), kind: 'question', text: L.question, center: true}); // runs past the end: no fade-out at the loop point
       tl.sfx.push({t: lb.to - 0.5, type: 'riser'});
     }
     // the look's trails start where the Short's motion starts
     if (ep.look) (tl as unknown as {look: unknown}).look = {trailRadius: 0.03, bloomThreshold: 1.0, ...ep.look, trailFrom: ep.look.trailFrom ?? L.start};
     if (L.pilot) (tl as unknown as {pilot: unknown}).pilot = L.pilot; // rider design + poses (from the private stories repo)
+    // HOST: keys given per segment ({seg, u, pose, lever}) become video times; the last key holds to the end
+    if (L.host) {
+      const segs = tl.segments.filter((x) => x.puzzle === pz.id);
+      const keys = (L.host.keys as {seg: string; u: number; pose: string; lever?: number}[]).map((k) => {
+        const sg = segs.find((x) => x.kind === k.seg);
+        if (!sg) throw new Error(`host key: no '${k.seg}' segment`);
+        return {t: r3(sg.from + (sg.to - sg.from) * k.u), pose: k.pose, ...(k.lever !== undefined ? {lever: k.lever} : {})};
+      });
+      for (let j = 1; j < keys.length; j++) if (keys[j].t < keys[j - 1].t) throw new Error('host keys out of order');
+      (tl as unknown as {host: unknown}).host = {...L.host, keys};
+    }
     return;
   }
   // SHORTS open on motion: the question is on screen from frame 0 over the set-up starting to move

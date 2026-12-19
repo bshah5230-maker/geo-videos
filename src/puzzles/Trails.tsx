@@ -32,7 +32,7 @@ export const Trails: React.FC<{sim: SimData; from: number; st: number; radius: n
   const mats = useMemo(() => {
     const m: Record<string, {core: THREE.Material; glow: THREE.Material[]; spark?: THREE.Material}> = {};
     for (const o of objs) {
-      const c = new THREE.Color(o.color ?? '#ffffff');
+      const c = new THREE.Color((o as {trailColor?: string}).trailColor ?? o.color ?? '#ffffff');
       if (style === 'neon') {
         const add = {toneMapped: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, vertexColors: true} as const;
         // white-hot core (slight tint), then two halos in the object's colour; HDR values > 1 feed the bloom

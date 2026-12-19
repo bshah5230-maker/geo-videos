@@ -34,7 +34,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
   const PT = portrait ? 190 : 0; // extra top offset
   const maxW = portrait ? 960 : 1650;
   const midLayout = portrait && tl.choices.some((c) => c.place === 'mid'); // loop Shorts layout
-  const hi = midLayout && !!(tl as unknown as {look?: {wide?: unknown}}).look?.wide; // wide-shot Shorts: overlays sit higher, the set-up gets the lower 55%
+  const row1 = !!(tl as unknown as {look?: {chipsRow?: boolean}}).look?.chipsRow; // all choices on ONE row (keeps the set-up below clear)
+  const hi = midLayout && (!!(tl as unknown as {look?: {wide?: unknown}}).look?.wide || !!(tl as unknown as {look?: {overlayHi?: boolean}}).look?.overlayHi); // wide-shot Shorts: overlays sit higher, the set-up gets the lower 55%
   const {fps} = useVideoConfig();
   const A = useAnim();
   const f = (t: number) => Math.round(t * fps);
@@ -77,8 +78,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'premise':
             // the key fact of the set-up, as a big glowing caption right under the set's dashed line (wide pause shot)
             return (
-              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t as {top?: number}).top ?? 960, opacity: o}}>
-                <div style={{background: 'rgba(6,12,28,0.82)', border: '4px solid #ffffff', borderRadius: 30, padding: '14px 34px', boxShadow: '0 0 40px rgba(255,255,255,0.45)', transform: `scale(${0.9 + 0.1 * s})`, maxWidth: 1000}}>
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: (t as {align?: string}).align === 'left' ? 'flex-start' : 'center', paddingLeft: (t as {align?: string}).align === 'left' ? 44 : 0, paddingTop: (t as {top?: number}).top ?? 960, opacity: o}}>
+                <div style={{background: 'rgba(6,12,28,0.82)', border: '4px solid #ffffff', borderRadius: 30, padding: '14px 34px', boxShadow: '0 0 40px rgba(255,255,255,0.45)', transform: `scale(${0.9 + 0.1 * s})`, transformOrigin: (t as {align?: string}).align === 'left' ? 'left center' : 'center', maxWidth: (t as {maxW?: number}).maxW ?? 1000}}>
                   <div style={{fontFamily: DISPLAY, fontSize: 70, color: '#ffffff', textAlign: 'center', lineHeight: 1.05, textShadow: '0 0 18px rgba(255,255,255,0.8)'}}>{t.text}</div>
                 </div>
               </AbsoluteFill>
@@ -240,7 +241,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           const compact = vt >= choice.compactAt;
           const outO = interpolate(vt, [choice.to - 0.2, choice.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
           return (
-            <div style={{position: 'absolute', left: 0, right: 0, ...(choice.place === 'mid' ? {top: portrait ? (hi ? 600 : 720) : 380} : {bottom: (compact ? 50 : 70) + (portrait ? 330 : 0)}), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : choice.place === 'mid' ? 40 : portrait ? 16 : 40, opacity: outO}}>
+            <div style={{position: 'absolute', left: 0, right: 0, ...(choice.place === 'mid' ? {top: portrait ? (hi ? 600 : 720) : 380} : {bottom: (compact ? 50 : 70) + (portrait ? 330 : 0)}), display: 'flex', flexDirection: 'row', padding: portrait ? (row1 ? '0 20px' : '0 40px') : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : choice.place === 'mid' ? (row1 ? 18 : 40) : portrait ? 16 : 40, flexWrap: row1 ? 'nowrap' : portrait ? 'wrap' : 'nowrap', opacity: outO}}>
               {choice.items.map((it, k) => {
                 const at = choice.from + (choice.place === 'mid' ? 0.05 : 0.35) + k * ((choice as {step?: number}).step ?? 0.55);
                 if (vt < at) return null;
@@ -250,9 +251,9 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                     {it.key}
                   </div>
                 ) : hi ? (
-                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 18, background: `linear-gradient(180deg, ${it.color}, ${it.color}cc)`, borderRadius: 30, padding: '8px 30px 8px 10px', border: '3px solid rgba(255,255,255,0.55)', boxShadow: `0 0 34px ${it.color}99, 0 6px 0 rgba(0,0,0,0.35)`, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`}}>
-                    <div style={{width: 96, height: 96, borderRadius: 60, background: 'rgba(10,20,36,0.35)', border: '3px solid rgba(255,255,255,0.6)', color: lum(it.color) > 0.6 ? INK : '#fff', fontFamily: DISPLAY, fontSize: 70, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
-                    <div style={{fontFamily: DISPLAY, fontSize: 78, color: lum(it.color) > 0.6 ? INK : '#fff', textShadow: lum(it.color) > 0.6 ? undefined : '0 2px 6px rgba(0,0,0,0.35)'}}>{it.label}</div>
+                  <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: row1 ? 12 : 18, background: `linear-gradient(180deg, ${it.color}, ${it.color}cc)`, borderRadius: 30, padding: row1 ? '7px 22px 7px 8px' : '8px 30px 8px 10px', border: '3px solid rgba(255,255,255,0.55)', boxShadow: `0 0 34px ${it.color}99, 0 6px 0 rgba(0,0,0,0.35)`, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`}}>
+                    <div style={{width: row1 ? 78 : 96, height: row1 ? 78 : 96, borderRadius: 60, background: 'rgba(10,20,36,0.35)', border: '3px solid rgba(255,255,255,0.6)', color: lum(it.color) > 0.6 ? INK : '#fff', fontFamily: DISPLAY, fontSize: row1 ? 56 : 70, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: row1 ? 62 : 78, color: lum(it.color) > 0.6 ? INK : '#fff', textShadow: lum(it.color) > 0.6 ? undefined : '0 2px 6px rgba(0,0,0,0.35)'}}>{it.label}</div>
                   </div>
                 ) : (
                   <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '8px 26px 8px 10px' : '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
