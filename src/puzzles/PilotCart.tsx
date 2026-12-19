@@ -7,7 +7,7 @@ import {StickPilot, type PilotDesign, type Pose} from '../mascot/StickPilot';
 
 export type PilotConfig = {design: PilotDesign; poses: {ride: Pose; air: Pose; after: Pose}; seat?: [number, number, number]};
 
-export const PilotCart: React.FC<{pos: THREE.Vector3; quat: THREE.Quaternion; color: string; pilot: PilotConfig; phase: 'ride' | 'air' | 'after'}> = ({pos, quat, color, pilot, phase}) => {
+export const PilotCart: React.FC<{pos: THREE.Vector3; quat: THREE.Quaternion; color: string; pilot: PilotConfig; phase: 'ride' | 'air' | 'after'; t?: number}> = ({pos, quat, color, pilot, phase, t = 0}) => {
   const m = useMemo(
     () => ({
       body: new THREE.MeshPhysicalMaterial({color, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12, emissive: new THREE.Color(color).multiplyScalar(0.12)}),
@@ -75,7 +75,13 @@ export const PilotCart: React.FC<{pos: THREE.Vector3; quat: THREE.Quaternion; co
         )),
       )}
       {/* the rider, strapped in, facing the direction of travel */}
-      <StickPilot design={pilot.design} pose={pilot.poses[phase]} position={seat} rotationY={Math.PI / 2} />
+      {/* after a comedic fall: a dizzy head wobble (animation only, layered on top; never touches the physics) */}
+      <StickPilot
+        design={pilot.design}
+        pose={phase === 'after' ? {...pilot.poses.after, head: {...(pilot.poses.after.head ?? {}), z: (pilot.poses.after.head?.z ?? 0) + 10 * Math.sin(t * 7), x: (pilot.poses.after.head?.x ?? 0) + 6 * Math.sin(t * 5 + 1)}, spine: {...(pilot.poses.after.spine ?? {}), z: (pilot.poses.after.spine?.z ?? 0) + 4 * Math.sin(t * 7 + 0.6)}} : pilot.poses[phase]}
+        position={seat}
+        rotationY={Math.PI / 2}
+      />
     </group>
   );
 };

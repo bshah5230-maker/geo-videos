@@ -102,7 +102,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
         const tv = S.camsP.trackReveal ?? tr;
         const tp = S.camsP.trackReplay ?? tv;
         const revEnd = L.reveal[L.reveal.length - 1].to;
-        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.to) : 1, answer: frac(S.camsP.trackAnswer ?? tv, revEnd, revEnd + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
+        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.to) : 1, answer: frac(S.camsP.trackAnswer ?? tv, L.winnerPlay?.from ?? revEnd, (L.winnerPlay?.from ?? revEnd) + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
         const pb = tl.look?.wide?.pullBack;
         const pbOk = !pb || pb[0] >= (tl.segments.find((x) => x.kind === 'hook')?.to ?? 0) - 1e-3;
         add('Mascot', 'Rider ≥ 15% of frame height in every action shot (wide only while frozen)', Object.values(w).every((v) => v >= 0.15) && pbOk, Object.entries(w).map(([k, v]) => `${k} ${(v * 100).toFixed(0)}%`).join(', ') + (pbOk ? '' : ' · pull-back starts during the action'));
@@ -119,6 +119,31 @@ export const runShortRules = (ep, epPath, phase, work) => {
         const faces = Object.values(tl.pilot.poses ?? {}).map((p) => p.face);
         add('Mascot', 'Family-friendly faces only (no knocked-out eyes)', faces.every((f) => ['neutral', 'focus', 'happy', 'think', 'shock', 'squint', 'dizzy'].includes(f)), faces.join(', '));
       }
+    }
+    // every camera stays INSIDE the hall (a camera behind a wall shows an empty frame)
+    if (tl.look?.hall) {
+      const h = tl.look.hall;
+      const S = simL0();
+      const inside = ([x, y, z]) => Math.abs(x) < h.W / 2 - 0.6 && y > 0.2 && y < h.H - 0.6 && z > h.back + 0.6 && z < h.back + h.D - 0.6;
+      const bad = [];
+      // only the sim-time windows each camera is actually on screen
+      const L = pz.loop ?? {};
+      const revEnd = L.reveal ? L.reveal[L.reveal.length - 1].to : 0;
+      const wseg = tl.segments.find((x) => x.kind === 'winner');
+      const wFrom = L.winnerPlay?.from ?? revEnd;
+      const wTo = wFrom + (wseg ? (wseg.to - wseg.from) * (L.winnerPlay?.speed ?? 0) : 0);
+      const used = {track: [Math.max(0, (L.start ?? 0) - 1), L.freeze ?? 0], trackReveal: [L.freeze ?? 0, revEnd], trackReplay: L.replay ? [L.replay.from, L.replay.to] : null, trackAnswer: [wFrom, wTo]};
+      if (!S.camsP?.trackAnswer) used.trackReveal = [L.freeze ?? 0, Math.max(revEnd, wTo)];
+      for (const [name, tr] of Object.entries(S.camsP ?? {})) {
+        if (!tr?.pts || !used[name]) continue;
+        const [a, b] = used[name];
+        tr.pts.forEach((p, j) => {
+          const t = j / tr.hz;
+          if (t >= a - 1e-6 && t <= b + 1e-6 && !inside(p.slice(0, 3))) bad.push(`${name}@${t.toFixed(2)}s`);
+        });
+      }
+      if (tl.look.wide && !inside(tl.look.wide.pos)) bad.push('wide');
+      add('Layout', 'Every camera stays inside the hall', !bad.length, bad.length ? `outside: ${bad.slice(0, 6).join(', ')}${bad.length > 6 ? ` +${bad.length - 6}` : ''}` : `${Object.keys(S.camsP ?? {}).length} tracks checked`);
     }
     // SEAMLESS LOOP ENDING (all Shorts): the last ~0.5 s replays the moments just before frame 0 (same
     // shot, question back on screen), so the last frame flows into frame 0 with no visible jump

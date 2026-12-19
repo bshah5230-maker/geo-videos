@@ -131,7 +131,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     const settle = L.winnerAt ?? Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4); // loop Shorts may hold the answer on a chosen moment
     if (L.winnerPlay)
       // the answer plays over live action: the sim keeps running from where the reveal stopped
-      tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.to, st + T.winner * L.winnerPlay.speed]]});
+      tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, L.winnerPlay.from ?? st], [ws.to, (L.winnerPlay.from ?? st) + T.winner * L.winnerPlay.speed]]}); // may pick up a little later (it's a cut from the replay)
     else tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.from + 0.6, settle], [ws.to, settle]]});
     // with a follow card over the action, the answer lines clear out when the card comes in (≤ 8 words on screen)
     const wEnd = L.endCard && L.endCardOverlay ? r3(ws.to - (T.endCard ?? 0.7)) : ws.to;
