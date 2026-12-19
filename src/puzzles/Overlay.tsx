@@ -112,7 +112,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'winner':
           case 'winner2':
             return (
-              <div key={i} style={{position: 'absolute', left: 0, right: 0, top: (t.kind === 'winner' ? 150 : portrait ? 420 : 330) + PT, display: 'flex', justifyContent: 'center', opacity: o}}>
+              <div key={i} style={{position: 'absolute', left: 0, right: 0, top: (t.kind === 'winner' ? (hi ? 20 : 150) : portrait ? (hi ? 230 : 420) : 330) + PT, display: 'flex', justifyContent: 'center', opacity: o}}>
                 <div
                   style={{
                     fontFamily: DISPLAY,

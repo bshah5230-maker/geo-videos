@@ -77,6 +77,8 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
       const k = sp.shot === 'replay' ? tr.trackReplay ?? rev : ['reveal', 'realtime', 'outro'].includes(sp.shot) ? rev : tr.track;
       const lk = (tl as unknown as {look?: {camera?: string}}).look;
       if (lk?.camera === 'cinematic') {
+        // never below the floor (keeps the floor and its reflection in shot at the low angles)
+        const up = (c: Cam): Cam => ({...c, pos: [c.pos[0], Math.max(c.pos[1], 0.9), c.pos[2]]});
         // cinematic Shorts: slow push-in (low angle comes from the track's direction) until the reveal,
         // a smooth orbit through the slow-mo reveal, a hard cut to a second angle for the replay,
         // then hold the orbit's end for the answer and end card
@@ -84,7 +86,8 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
         const rs = segs.find((x) => x.kind === 'reveal');
         const cur = segs.find((x) => vt >= x.from && vt < x.to) ?? segs[segs.length - 1];
         const ez = (x: number) => x * x * (3 - 2 * x);
-        if (cur.kind === 'replay') return at(tr.trackReplay ?? rev, st);
+        if (cur.kind === 'replay') return up(at(tr.trackReplay ?? rev, st));
+        if (cur.kind === 'winner' || cur.kind === 'endcard') return up(at(rev, st)); // answer + end card: the reveal angle on the held moment
         const before = !rs || vt < rs.from;
         const wide = (tl as unknown as {look?: {wide?: {pos: V3; target: V3; fov: number; push?: number}}}).look?.wide;
         if (before && wide) {
@@ -97,7 +100,7 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
             // hook: start on a close-up of the ball (tracked), then pull back fast to reveal the giant dome
             const near = at(tr.track, st);
             const q = vt <= pb[0] ? 0 : ez((vt - pb[0]) / (pb[1] - pb[0]));
-            return {pos: L(near.pos, w2, q), target: L(near.target, wide.target, q), fov: near.fov + (wide.fov - near.fov) * q};
+            return up({pos: L(near.pos, w2, q), target: L(near.target, wide.target, q), fov: near.fov + (wide.fov - near.fov) * q});
           }
           return {pos: w2, target: wide.target, fov: wide.fov};
         }
@@ -113,7 +116,7 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
         const ca = Math.cos(ang);
         const sa = Math.sin(ang);
         const w: V3 = [(v[0] * ca + v[2] * sa) * scale, v[1] * scale, (-v[0] * sa + v[2] * ca) * scale];
-        return {pos: [base.target[0] + w[0], base.target[1] + w[1], base.target[2] + w[2]], target: base.target, fov: base.fov};
+        return up({pos: [base.target[0] + w[0], base.target[1] + w[1], base.target[2] + w[2]], target: base.target, fov: base.fov});
       }
       const here = at(k, st);
       if (sp.shot !== 'outro') return here;

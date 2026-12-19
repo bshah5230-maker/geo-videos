@@ -127,7 +127,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
       tl.sfx.push({t: rpl.from, type: 'whoosh', gain: 0.7});
     }
     const ws = seg('winner', T.winner, pz.id, n);
-    const settle = Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4);
+    const settle = L.winnerAt ?? Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4); // loop Shorts may hold the answer on a chosen moment
     tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.from + 0.6, settle], [ws.to, settle]]});
     text(ws.from, ws.to, 'winner', L.answer ?? pz.winner[0], true);
     text(ws.from + 0.6, ws.to, 'winner2', L.why, true);
