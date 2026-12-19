@@ -132,8 +132,17 @@ def hit():
     return s / np.max(np.abs(s))
 
 
-CUES = {'hit': hit, 'whoosh': lambda: whoosh(), 'pop': pop, 'tick': tick, 'ding': ding, 'coin': coin, 'start': click, 'rewind': lambda: whoosh(0.5, True)}
-GAIN = {'hit': 1.0, 'whoosh': 0.9, 'pop': 0.55, 'tick': 0.7, 'ding': 0.5, 'coin': 0.5, 'start': 0.8, 'rewind': 0.8}
+def pullback(dur=1.2):
+    # camera pull-back whoosh: hits on its first frame, then sweeps away
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    x = band(rng.standard_normal(n), 250, 5000)
+    shape = np.minimum(1.0, t / 0.015) * (1 - t / dur) ** 1.6
+    return x / np.std(x) * shape * 0.16
+
+
+CUES = {'pullback': pullback, 'riser': lambda: whoosh(0.5, True), 'hit': hit, 'whoosh': lambda: whoosh(), 'pop': pop, 'tick': tick, 'ding': ding, 'coin': coin, 'start': click, 'rewind': lambda: whoosh(0.5, True)}
+GAIN = {'pullback': 1.3, 'riser': 0.9, 'hit': 1.0, 'whoosh': 0.9, 'pop': 0.55, 'tick': 0.7, 'ding': 0.5, 'coin': 0.5, 'start': 0.8, 'rewind': 0.8}
 for c in tl['sfx']:
     put(CUES[c['type']](), c['t'], GAIN[c['type']] * c.get('gain', 1.0), rng.uniform(-0.2, 0.2))
 

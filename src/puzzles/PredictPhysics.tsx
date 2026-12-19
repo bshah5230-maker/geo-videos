@@ -165,7 +165,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
         {cine ? <CineLights look={look!.palette} c={light[0]} s={light[1]} /> : <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />}
         {chamber && !cine && gsim.grid && <Chamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -1.8)} />}
         {cine && gsim.grid && (look!.hall ? <CinematicChamber look={look!.palette} cx={0} zBack={look!.hall.back} W={look!.hall.W} H={look!.hall.H} D={look!.hall.D} /> : <CinematicChamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -2.2)} />)}
-        {cine && look!.domeMarks && ((gsim as unknown as {statics?: {shape: string; size: number[]; pos: number[]}[]}).statics ?? []).filter((x: {shape: string}) => x.shape === 'hemisphere').map((x: {size: number[]; pos: number[]}, k: number) => <DomeMarks key={k} R={x.size[0]} pos={x.pos} marks={look!.domeMarks!} overlay={['hook', 'pause', 'question', 'choices'].includes(seg.kind)} />)}
+        {cine && look!.domeMarks && ((gsim as unknown as {statics?: {shape: string; size: number[]; pos: number[]}[]}).statics ?? []).filter((x: {shape: string}) => x.shape === 'hemisphere').map((x: {size: number[]; pos: number[]}, k: number) => <DomeMarks key={k} R={x.size[0]} pos={x.pos} marks={look!.domeMarks!} overlay={['hook', 'pause', 'question', 'choices', 'loopback'].includes(seg.kind)} />)}
         {pathTrails && <Trails sim={sim} from={look!.trailFrom} st={st} radius={look!.trailRadius} fade={look!.trailFade} style={cine ? 'neon' : 'outlined'} />}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.003, 0]} receiveShadow visible={!chamber}>
           <planeGeometry args={[300, 300]} />

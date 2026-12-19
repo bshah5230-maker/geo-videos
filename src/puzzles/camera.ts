@@ -87,6 +87,7 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
         const cur = segs.find((x) => vt >= x.from && vt < x.to) ?? segs[segs.length - 1];
         const ez = (x: number) => x * x * (3 - 2 * x);
         if (cur.kind === 'replay') return up(at(tr.trackReplay ?? rev, st));
+        if (cur.kind === 'loopback') return up(at(tr.track, st)); // same close-up as frame 0 -> seamless loop
         if (cur.kind === 'winner' || cur.kind === 'endcard') return up(at(rev, st)); // answer + end card: the reveal angle on the held moment
         const before = !rs || vt < rs.from;
         const wide = (tl as unknown as {look?: {wide?: {pos: V3; target: V3; fov: number; push?: number}}}).look?.wide;
@@ -99,7 +100,8 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
           if (pb && vt < pb[1]) {
             // hook: start on a close-up of the ball (tracked), then pull back fast to reveal the giant dome
             const near = at(tr.track, st);
-            const q = vt <= pb[0] ? 0 : ez((vt - pb[0]) / (pb[1] - pb[0]));
+            const u0 = vt <= pb[0] ? 0 : Math.min(1, (vt - pb[0]) / (pb[1] - pb[0]));
+            const q = 1 - (1 - u0) * (1 - u0) * (1 - u0); // ease-out: visibly moving from frame 1
             return up({pos: L(near.pos, w2, q), target: L(near.target, wide.target, q), fov: near.fov + (wide.fov - near.fov) * q});
           }
           return {pos: w2, target: wide.target, fov: wide.fov};

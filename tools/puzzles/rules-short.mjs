@@ -42,8 +42,8 @@ export const runShortRules = (ep, epPath, phase, work) => {
       const cq = tl.texts.find((t) => t.kind === 'question' && t.center);
       add('Structure', 'Big centred challenge from frame 0; hit sound at frame 0', cq && cq.from === 0 && cq.pop && tl.sfx.some((x) => x.t === 0 && x.type === 'hit'), cq?.text ?? '');
       const segs = tl.segments;
-      const lastSeg = segs[segs.length - 1];
-      const endOk = lastSeg.kind === 'winner' || (lastSeg.kind === 'endcard' && segs[segs.length - 2].kind === 'winner' && lastSeg.to - lastSeg.from <= 1.2);
+      const lastSeg = segs[segs.length - 1].kind === 'loopback' ? segs[segs.length - 2] : segs[segs.length - 1]; // the loop-back tail is checked separately
+      const endOk = lastSeg.kind === 'winner' || (lastSeg.kind === 'endcard' && segs[segs.indexOf(lastSeg) - 1].kind === 'winner' && lastSeg.to - lastSeg.from <= 1.2);
       add('Structure', 'Reveal is the very end (answer + physics line; at most a 1 s end card), then loop', endOk && tl.texts.some((t) => t.kind === 'winner2'), lastSeg.kind === 'endcard' ? `end card ${(lastSeg.to - lastSeg.from).toFixed(1)} s` : 'no end card');
       // VISUAL STYLE rules for the chamber look (memory/CHANNEL-RULES.md)
       const look = ep.look;
@@ -66,6 +66,25 @@ export const runShortRules = (ep, epPath, phase, work) => {
         const ec = tl.texts.find((t) => t.kind === 'end');
         add('Style', '1-second end card before the loop: follow line', !!ec && /follow/i.test(ec.text) && lastSeg.kind === 'endcard', ec?.text ?? 'missing');
       }
+    }
+    // SEAMLESS LOOP ENDING (all Shorts): the last ~0.5 s replays the moments just before frame 0 (same
+    // shot, question back on screen), so the last frame flows into frame 0 with no visible jump
+    {
+      const segs = tl.segments;
+      const last = segs[segs.length - 1];
+      const first = segs[0];
+      const mapOf = (sg) => tl.simMaps.find((m) => m.from <= sg.from + 1e-3 && m.to >= sg.to - 1e-3);
+      const lm = last && mapOf(last);
+      const fm = first && mapOf(first);
+      const endSim = lm?.pts[lm.pts.length - 1][1];
+      const startSim = fm?.pts[0][1];
+      const qAt = (t) => tl.texts.find((x) => x.kind === 'question' && x.from <= t + 1e-3 && x.to >= t - 1e-3)?.text;
+      const T = tl.duration ?? last?.to;
+      const q0 = qAt(0);
+      const qEnd = qAt(T - 0.02);
+      const ok = last?.kind === 'loopback' && first?.kind === 'hook' && endSim !== undefined && Math.abs(endSim - startSim) < 0.02 && !!q0 && q0 === qEnd && last.to - last.from <= 0.8;
+      add('Structure', 'Seamless loop ending: last ~0.5 s flows into frame 0 (same shot, sim time, question)', ok,
+        last?.kind === 'loopback' ? `loopback ${(last.to - last.from).toFixed(2)} s, sim ${endSim?.toFixed(3)} → frame 0 sim ${startSim?.toFixed(3)}, question ${q0 === qEnd ? 'matches' : 'differs'}` : `last segment is ${last?.kind}: no loop ending`);
     }
     // the teaser shows only the next puzzle's set-up (sim time 0): no spoiler of the next answer
     const endMaps = tl.simMaps.filter((m) => m.puzzle === tl.teaser);

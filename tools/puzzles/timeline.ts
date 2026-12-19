@@ -93,7 +93,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     const L = pz.loop; // {start, freeze, end, question, why}
     const bs = seg('hook', T.build, pz.id, n);
     tl.simMaps.push({from: bs.from, to: bs.to, puzzle: pz.id, pts: [[bs.from, L.start], [bs.to, L.freeze]]});
-    tl.sfx.push({t: 0, type: 'hit'}, {t: 0.02, type: 'whoosh'});
+    tl.sfx.push({t: 0, type: 'hit'}, L.pullback ? {t: 0, type: 'pullback'} : {t: 0.02, type: 'whoosh'});
     const ps = seg('pause', T.pause, pz.id, n);
     simStatic(ps, pz.id, L.freeze);
     // the challenge: big, centred, full strength from frame 0, through the build-up
@@ -141,6 +141,16 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
       const es = seg('endcard', T.endCard ?? 1.0, pz.id, n);
       simStatic(es, pz.id, settle);
       text(es.from, es.to, 'end', L.endCard, true);
+    }
+    // seamless loop: the last ~0.5 s replays the moments just BEFORE frame 0 (same camera, same rate, the
+    // question popping back in), so the last frame flows straight into frame 0 with no visible jump
+    if (L.loopBack !== false) {
+      const rate = (L.freeze - L.start) / T.build; // sim seconds per video second in the opening
+      const lb = seg('loopback', T.loopBack ?? 0.5, pz.id, n);
+      const s0 = Math.max(0, L.start - (lb.to - lb.from) * rate);
+      tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, s0], [lb.to, L.start]]});
+      tl.texts.push({from: r3(lb.from + 0.04), to: r3(lb.to + 0.5), kind: 'question', text: L.question, center: true}); // runs past the end: no fade-out at the loop point
+      tl.sfx.push({t: lb.to - 0.5, type: 'riser'});
     }
     // the look's trails start where the Short's motion starts
     if (ep.look) (tl as unknown as {look: unknown}).look = {trailRadius: 0.03, bloomThreshold: 1.0, ...ep.look, trailFrom: ep.look.trailFrom ?? L.start};
