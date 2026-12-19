@@ -106,7 +106,23 @@ function finalize() {
   fs.mkdirSync(path.dirname(out), {recursive: true});
   run('ffmpeg', ['-y', '-loglevel', 'error', '-i', silent, '-i', mix, '-map', '0:v', '-map', '1:a', '-vf', 'scale=in_range=pc:out_range=tv,format=yuv420p', '-color_range', 'tv',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', '-shortest', out]);
+  // audio true peak must stay ≤ −1 dBFS AFTER encoding (AAC overshoot varies): measure, and if needed re-encode
+  // the audio a little quieter (video copied untouched), up to 3 times
+  for (let k = 0; k < 3; k++) {
+    const tp = truePeak(out);
+    if (tp <= -1.2) break;
+    const gain = -(tp + 1.5);
+    const tmp = out.replace(/\.mp4$/, '.tp.mp4');
+    run('ffmpeg', ['-y', '-loglevel', 'error', '-i', out, '-map', '0:v', '-map', '0:a', '-c:v', 'copy', '-af', `volume=${gain.toFixed(2)}dB`, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', tmp]);
+    fs.renameSync(tmp, out);
+  }
   verify(D);
+}
+
+function truePeak(file) {
+  const txt = execFileSync('sh', ['-c', `ffmpeg -hide_banner -nostats -i "${file}" -vn -af ebur128=peak=true -f null - 2>&1 | grep -A1 "True peak:" | tail -1`]).toString();
+  const m = txt.match(/(-?[\d.]+|-inf)\s*dBFS/);
+  return m ? (m[1] === '-inf' ? -99 : Number(m[1])) : 0;
 }
 
 function verify(D) {
@@ -131,6 +147,7 @@ function verify(D) {
     [`duration ≈ ${D.toFixed(2)}s`, Math.abs(Number(info.format.duration) - D) < 0.15, Number(info.format.duration).toFixed(3)],
     ['no corrupted frames', spikes.length === 0, spikes.length ? `${spikes.length} suspect: ${spikes.slice(0, 12).join(', ')}` : `0 of ${yavg.length} frames flagged`],
     ['audio not silent', !/max_volume: -inf/.test(det) && /max_volume/.test(det), det.replace(/\n/g, ' | ')],
+    ['audio true peak ≤ −1 dBFS', truePeak(out) <= -1.0, `${truePeak(out).toFixed(1)} dBFS`],
   ];
   console.log('\nchecks:');
   let ok = true;
