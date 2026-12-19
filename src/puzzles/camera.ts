@@ -88,7 +88,7 @@ export const cameraAt = (tl: Timeline, sims: Record<string, SimData>, vt: number
         const ez = (x: number) => x * x * (3 - 2 * x);
         if (cur.kind === 'replay') return up(at(tr.trackReplay ?? rev, st));
         if (cur.kind === 'loopback') return up(at(tr.track, st)); // same close-up as frame 0 -> seamless loop
-        if (cur.kind === 'winner' || cur.kind === 'endcard') return up(at(rev, st)); // answer + end card: the reveal angle on the held moment
+        if (cur.kind === 'winner' || cur.kind === 'endcard') return up(at((tr as {trackAnswer?: typeof rev}).trackAnswer ?? rev, st)); // answer + end card: own angle if set, else the reveal angle
         const before = !rs || vt < rs.from;
         const wide = (tl as unknown as {look?: {wide?: {pos: V3; target: V3; fov: number; push?: number}}}).look?.wide;
         if (before && wide) {

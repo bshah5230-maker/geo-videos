@@ -102,7 +102,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
         const tv = S.camsP.trackReveal ?? tr;
         const tp = S.camsP.trackReplay ?? tv;
         const revEnd = L.reveal[L.reveal.length - 1].to;
-        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.to) : 1, answer: frac(tv, revEnd, revEnd + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
+        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.to) : 1, answer: frac(S.camsP.trackAnswer ?? tv, revEnd, revEnd + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
         const pb = tl.look?.wide?.pullBack;
         const pbOk = !pb || pb[0] >= (tl.segments.find((x) => x.kind === 'hook')?.to ?? 0) - 1e-3;
         add('Mascot', 'Rider ≥ 15% of frame height in every action shot (wide only while frozen)', Object.values(w).every((v) => v >= 0.15) && pbOk, Object.entries(w).map(([k, v]) => `${k} ${(v * 100).toFixed(0)}%`).join(', ') + (pbOk ? '' : ' · pull-back starts during the action'));

@@ -194,7 +194,7 @@ out = np.stack([L, R], 1)
 # loudness: bring the mix to about -18 dBFS RMS, then a soft limiter keeps peaks under -1 dBFS
 rms = np.sqrt(np.mean(out ** 2))
 out = out * (10 ** (-18 / 20) / max(rms, 1e-9))
-out = np.tanh(out / 0.84) * 0.84  # ≈ −1.5 dBFS ceiling: stays under −1 dB true peak after AAC encoding
+out = np.tanh(out / 0.66) * 0.66  # ≈ −3.6 dBFS ceiling: AAC + 48 kHz resampling add ~1.5 dB, final true peak stays under −1 dB
 # a seamless loop must not dip to silence at the loop point: tiny de-click fade only
 loops = any(sg.get('kind') == 'loopback' for sg in tl.get('segments', []))
 fade = int((0.03 if loops else 0.6) * SR)
