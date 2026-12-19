@@ -24,8 +24,8 @@ const useAnim = () => {
   };
 };
 
-const lum = (hex: string) => {
-  const n = parseInt(hex.replace('#', '').slice(0, 6), 16);
+const lum = (hex?: string) => {
+  const n = parseInt((hex ?? '#ffffff').replace('#', '').slice(0, 6), 16);
   return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
 };
 
