@@ -107,7 +107,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
         const tv = S.camsP.trackReveal ?? tr;
         const tp = S.camsP.trackReplay ?? tv;
         const revEnd = L.reveal[L.reveal.length - 1].to;
-        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.to) : 1, answer: frac(S.camsP.trackAnswer ?? tv, L.winnerPlay?.from ?? revEnd, (L.winnerPlay?.from ?? revEnd) + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
+        const w = {hook: frac(tr, L.start, L.freeze), reveal: frac(tv, L.freeze, revEnd), replay: L.replay ? frac(tp, L.replay.from, L.replay.tail?.to ?? L.replay.to) : 1, answer: frac(S.camsP.trackAnswer ?? tv, L.winnerPlay?.from ?? revEnd, (L.winnerPlay?.from ?? revEnd) + (tl.segments.find((x) => x.kind === 'winner')?.to - tl.segments.find((x) => x.kind === 'winner')?.from) * (L.winnerPlay?.speed ?? 0))};
         const pb = tl.look?.wide?.pullBack;
         const pbOk = !pb || pb[0] >= (tl.segments.find((x) => x.kind === 'hook')?.to ?? 0) - 1e-3;
         add('Mascot', 'Rider ≥ 15% of frame height in every action shot (wide only while frozen)', Object.values(w).every((v) => v >= 0.15) && pbOk, Object.entries(w).map(([k, v]) => `${k} ${(v * 100).toFixed(0)}%`).join(', ') + (pbOk ? '' : ' · pull-back starts during the action'));
@@ -138,7 +138,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
       const wFrom = L.winnerPlay?.from ?? revEnd;
       const wTo = wFrom + (wseg ? (wseg.to - wseg.from) * (L.winnerPlay?.speed ?? 0) : 0);
       const rate = ((L.freeze ?? 0) - (L.start ?? 0)) / (tl.segments.find((x) => x.kind === 'hook')?.to ?? 1);
-      const used = {track: [Math.max(0, (L.start ?? 0) - 0.55 * rate), L.freeze ?? 0], trackReveal: [L.freeze ?? 0, revEnd], trackReplay: L.replay ? [L.replay.from, L.replay.to] : null, trackAnswer: [wFrom, wTo]};
+      const used = {track: [Math.max(0, (L.start ?? 0) - 0.55 * rate), L.freeze ?? 0], trackReveal: [L.freeze ?? 0, revEnd], trackReplay: L.replay ? [L.replay.from, L.replay.tail?.to ?? L.replay.to] : null, trackAnswer: [wFrom, wTo]};
       if (!S.camsP?.trackAnswer) used.trackReveal = [L.freeze ?? 0, Math.max(revEnd, wTo)];
       for (const [name, tr] of Object.entries(S.camsP ?? {})) {
         if (!tr?.pts || !used[name]) continue;

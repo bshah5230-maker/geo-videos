@@ -98,7 +98,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     simStatic(ps, pz.id, L.freeze);
     // the challenge: big, centred, full strength from frame 0, through the build-up
     tl.texts.push({from: 0, to: r3(bs.to), kind: 'question', text: L.question, pop: true, center: true});
-    text(ps.from, ps.to, 'pause', 'PAUSE AND PICK!', true);
+    if (L.pauseText !== false) text(ps.from, ps.to, 'pause', 'PAUSE AND PICK!', true); // a Short may drop it (the countdown says it)
     // the set-up's key fact, readable on a phone, while the viewer picks (Bilal, 2026-12-19)
     if (L.premise) tl.texts.push({from: r3(ps.from + 0.15), to: r3(ps.to), kind: 'premise', text: L.premise, pop: true, ...(L.premiseTop ? {top: L.premiseTop} : {})} as never);
     tl.sfx.push({t: ps.from, type: 'pop', gain: 0.8});
@@ -123,9 +123,13 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     if (L.reveal[0].speed < 0.95) text(rs.from + 0.1, rs.to, 'slowmo', 'SLOW MOTION');
     // optional replay: a quick cut to a second angle (cinematic look), before the answer text
     if (L.replay) {
+      // optional tail: the replay runs on at its own speed (e.g. full speed after the slow-mo, to show the landing honestly)
+      const tail = L.replay.tail as {to: number; speed: number} | undefined;
+      const slowDur = (L.replay.to - L.replay.from) / L.replay.speed;
       const rp: [number, number][] = [[r3(t), L.replay.from]];
-      const rpl = seg('replay', (L.replay.to - L.replay.from) / L.replay.speed, pz.id, n);
-      rp.push([r3(rpl.to), L.replay.to]);
+      const rpl = seg('replay', slowDur + (tail ? (tail.to - L.replay.to) / tail.speed : 0), pz.id, n);
+      rp.push([r3(rpl.from + slowDur), L.replay.to]);
+      if (tail) rp.push([r3(rpl.to), tail.to]);
       tl.simMaps.push({from: rpl.from, to: rpl.to, puzzle: pz.id, pts: rp});
       text(rpl.from + 0.05, rpl.to, 'replay', L.replay.speed < 0.95 ? 'SLOW-MO REPLAY' : 'REPLAY');
       tl.sfx.push({t: rpl.from, type: 'whoosh', gain: 0.7});
