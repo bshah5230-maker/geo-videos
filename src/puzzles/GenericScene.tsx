@@ -192,6 +192,18 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
+      if (o.shape === 'sphere' && cine && (o as {pattern?: string}).pattern === 'stripe') {
+        // cinematic patterned ball: matte-ish, NO glow, crossed stripes so it reads as a ball (and shows its spin)
+        const sc = (o as {stripe?: string}).stripe ?? '#26324a';
+        const tex = canvasTex(1024, 512, (g) => {
+          g.fillStyle = o.color;
+          g.fillRect(0, 0, 1024, 512);
+          g.fillStyle = sc;
+          g.fillRect(0, 216, 1024, 80);
+          for (const x of [0, 512]) g.fillRect(x + 216, 0, 80, 512);
+        });
+        return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({map: tex, roughness: 0.45, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.4, envMapIntensity: 0.45, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
+      }
       if (o.shape === 'sphere' && cine)
         // cinematic: plain glossy ball, soft highlights from the hall's lights (environment reflections)
         return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({color: o.color === '#ff6b6b' ? '#d90f1a' : o.color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, emissive: o.color === '#ff6b6b' || !o.color ? new THREE.Color('#6a0008') : new THREE.Color(o.color).multiplyScalar(0.12), emissiveIntensity: 0.55, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};

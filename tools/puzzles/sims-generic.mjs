@@ -966,7 +966,7 @@ export function hingedBoard(pz) {
   return {
     out: out('hinged-board', rec, [
       {key: 'BOARD', shape: 'compound', noSize: true, color: C.board, parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: C.board}, ...parts.map(([x, y, z, hx, hy, hz], j) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: j === 0 ? C.cupIn ?? C.cup : C.cup, ...(j > 0 && P.cupWallOpacity !== undefined ? {opacity: P.cupWallOpacity} : {})})), {shape: 'box', size: [0.008 * s, teeH, 0.008 * s], pos: [L / 2 - e, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
-      {key: 'A', shape: 'sphere', size: [r], color: C.ball, look: 'glossy', trail: true, ...(P.ballTrail ? {trailColor: P.ballTrail} : {})},
+      {key: 'A', shape: 'sphere', size: [r], color: C.ball, look: 'glossy', trail: true, ...(P.ballTrail ? {trailColor: P.ballTrail} : {}), ...(P.ballPattern ? {pattern: P.ballPattern, stripe: C.stripe} : {})},
       ...objs,
     ], {
       statics: [
