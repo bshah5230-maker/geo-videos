@@ -443,7 +443,7 @@ for (const pz of [...ep.puzzles, ...(ep.teaser ? [ep.teaser] : [])]) {
       const q0 = pz.questionSim?.[1] ?? 0;
       const revEnd = pz.reveal ? pz.reveal[pz.reveal.length - 1].to : q0 + 1;
       out.camsP.track = trackPortrait(out, fs0);
-      if (fs0.revealFocus) out.camsP.trackReveal = trackPortrait(out, {...fs0, until: undefined, focusAfter: fs0.revealFocusAfter, dir: fs0.revealDir ?? fs0.dir, focus: fs0.revealFocus, main: fs0.revealMain ?? fs0.revealFocus[0].split('#')[0]});
+      if (fs0.revealFocus) out.camsP.trackReveal = trackPortrait(out, {...fs0, until: undefined, focusAfter: fs0.revealFocusAfter, band: fs0.revealBand ?? fs0.band, include: fs0.revealInclude ?? fs0.include, dir: fs0.revealDir ?? fs0.dir, focus: fs0.revealFocus, main: fs0.revealMain ?? fs0.revealFocus[0].split('#')[0]});
       if (fs0.replayFocus) out.camsP.trackReplay = trackPortrait(out, {...fs0, until: undefined, dir: fs0.replayDir ?? fs0.revealDir ?? fs0.dir, focus: fs0.replayFocus, main: fs0.replayMain ?? fs0.replayFocus[0].split('#')[0]});
       const first = Math.min(...out.events.map((e) => e.t));
       const hookEnd = pz.questionSim ? q0 : pz.shortHook ?? 0.5 * first;

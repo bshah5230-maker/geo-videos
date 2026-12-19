@@ -144,12 +144,12 @@ const Solid: React.FC<{geo: THREE.BufferGeometry; mat: THREE.Material; bp: numbe
   );
 };
 
-export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean | 'tags'; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = []}) => {
+export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean | 'tags'; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]; letters?: boolean}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = [], letters = true}) => {
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
       if (o.shape === 'sphere') {
-        const tex = o.look === 'steel' || o.look === 'foam' ? undefined : ballTex(o.look, o.color, o.key);
+        const tex = o.look === 'steel' || o.look === 'foam' ? undefined : ballTex(o.look, o.color, letters ? o.key : ''); // no letter when A/B/C are answers, not objects
         return {geo: new THREE.SphereGeometry(o.size![0], 48, 32), mat: material(o, tex), parts: null};
       }
       if (o.shape === 'box') return {geo: new THREE.BoxGeometry(...(o.size as [number, number, number])), mat: material(o), parts: null};

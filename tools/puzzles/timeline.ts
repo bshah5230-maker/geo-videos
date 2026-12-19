@@ -125,7 +125,16 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     tl.checks.push({t: r3(ws.from), puzzle: pz.id});
     tl.sfx.push({t: ws.from, type: 'ding'});
     const items = (L.choices ?? pz.choices).map((c: {key: string; label: string}) => ({...c, color: colors[c.key]}));
-    tl.choices.push({from: ps.from, to: r3(ws.from + 0.6), compactAt: ws.to, puzzle: pz.id, items, answer: pz.answer, revealAt: ws.from, step: 0.12, place: 'mid'} as ChoiceCue);
+    // pills only while picking: the reveal keeps the middle of the screen for the action
+    tl.choices.push({from: ps.from, to: r3(ps.to), compactAt: ws.to, puzzle: pz.id, items, answer: pz.answer, revealAt: ws.from, step: 0.12, place: 'mid'} as ChoiceCue);
+    // optional 1-second end card before the loop restarts (e.g. "Follow for a new puzzle every day")
+    if (L.endCard) {
+      const es = seg('endcard', T.endCard ?? 1.0, pz.id, n);
+      simStatic(es, pz.id, settle);
+      text(es.from, es.to, 'end', L.endCard, true);
+    }
+    // the look's trails start where the Short's motion starts
+    if (ep.look) (tl as unknown as {look: unknown}).look = {trailRadius: 0.03, bloomThreshold: 1.0, ...ep.look, trailFrom: ep.look.trailFrom ?? L.start};
     return;
   }
   // SHORTS open on motion: the question is on screen from frame 0 over the set-up starting to move
@@ -280,7 +289,7 @@ tl.duration = r3(t);
 
 // ---------------------------------------------------------------- 8-word check (every frame)
 const choiceWords = (c: ChoiceCue, vt: number) =>
-  c.items.reduce((s, it, k) => s + (vt >= c.compactAt ? 1 : vt >= c.from + 0.35 + k * (c.step ?? 0.55) ? countWords(`${it.key} ${it.label}`) : 0), 0);
+  c.items.reduce((s, it, k) => s + (vt >= c.compactAt ? 1 : vt >= c.from + 0.35 + k * (c.step ?? 0.55) ? countWords(c.place === 'mid' ? it.label : `${it.key} ${it.label}`) : 0), 0); // loop Shorts: the A/B/C circle is a badge, not a word
 let worst = {vt: 0, words: 0, what: ''};
 for (let f = 0; f < tl.duration * tl.fps; f++) {
   const vt = f / tl.fps;

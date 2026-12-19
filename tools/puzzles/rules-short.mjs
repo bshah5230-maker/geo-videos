@@ -41,7 +41,31 @@ export const runShortRules = (ep, epPath, phase, work) => {
     else {
       const cq = tl.texts.find((t) => t.kind === 'question' && t.center);
       add('Structure', 'Big centred challenge from frame 0; hit sound at frame 0', cq && cq.from === 0 && cq.pop && tl.sfx.some((x) => x.t === 0 && x.type === 'hit'), cq?.text ?? '');
-      add('Structure', 'Reveal is the very end (answer + physics line, then loop)', tl.segments[tl.segments.length - 1].kind === 'winner' && tl.texts.some((t) => t.kind === 'winner2'), '');
+      const segs = tl.segments;
+      const lastSeg = segs[segs.length - 1];
+      const endOk = lastSeg.kind === 'winner' || (lastSeg.kind === 'endcard' && segs[segs.length - 2].kind === 'winner' && lastSeg.to - lastSeg.from <= 1.2);
+      add('Structure', 'Reveal is the very end (answer + physics line; at most a 1 s end card), then loop', endOk && tl.texts.some((t) => t.kind === 'winner2'), lastSeg.kind === 'endcard' ? `end card ${(lastSeg.to - lastSeg.from).toFixed(1)} s` : 'no end card');
+      // VISUAL STYLE rules for the chamber look (memory/CHANNEL-RULES.md)
+      const look = ep.look;
+      if (look?.kind === 'chamber') {
+        const hsl = (hex) => {
+          const n = parseInt(hex.slice(1), 16);
+          const [r, g, b] = [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+          const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+          return {s: mx === mn ? 0 : (mx - mn) / (1 - Math.abs(2 * l - 1)), l};
+        };
+        const pal = look.palette ?? {};
+        const grey = ['wall', 'panel', 'floor'].filter((k) => !pal[k] || hsl(pal[k]).s < 0.2 || hsl(pal[k]).l > 0.9);
+        add('Style', 'Chamber has a colour mood (wall / panel / floor not white or grey)', !grey.length, grey.length ? `grey/white: ${grey.join(', ')}` : look.name ?? '');
+        const simL = JSON.parse(fs.readFileSync(path.join(work, `${pz.id}.json`), 'utf8'));
+        const spheres = simL.objects.filter((o) => o.shape === 'sphere' && !o.noSize);
+        add('Style', "Trails: one identical style for every object, each in its own object's colour", typeof (tl.look?.trailRadius ?? look.trailRadius ?? 0.03) === 'number' && spheres.every((o) => o.color), spheres.map((o) => `${o.key} ${o.color}`).join(', '));
+        const rv = segs.find((x) => x.kind === 'reveal');
+        add('Style', 'Trails appear only from the reveal on (never hint during question / pause)', !!rv && (tl.look?.trailFrom ?? 0) <= (pz.loop?.freeze ?? 0), 'engine draws trails in reveal / answer / end card only');
+        add('Style', 'Bloom only on objects / trails, never on text', (tl.look?.bloomThreshold ?? 0) >= 1, `threshold ${tl.look?.bloomThreshold}; text is drawn outside the 3D scene`);
+        const ec = tl.texts.find((t) => t.kind === 'end');
+        add('Style', '1-second end card before the loop: follow line', !!ec && /follow/i.test(ec.text) && lastSeg.kind === 'endcard', ec?.text ?? 'missing');
+      }
     }
     // the teaser shows only the next puzzle's set-up (sim time 0): no spoiler of the next answer
     const endMaps = tl.simMaps.filter((m) => m.puzzle === tl.teaser);

@@ -84,6 +84,7 @@ ep.puzzles.forEach((pz, i) => {
     short.timing = {...short.timing, build: 4.4, pause: 3.75, winner: 3.4, ...(loop.timing ?? {})};
     delete short.teaser;
     short.end = {lines: []};
+    if (loop.look) short.look = loop.look; // e.g. the architectural chamber + glowing trails
   }
   fs.writeFileSync(path.join(out, `${short.id}.json`), JSON.stringify(short, null, 1));
   console.log(`${short.id}: ${pz.id} → teaser ${next.id}`);

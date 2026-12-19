@@ -1,7 +1,7 @@
 // Shared types for "Predict the Physics" style puzzle episodes (engine side, no story content).
 
 export type SimKind = 'roll-race' | 'track-race' | 'domino-grow' | 'drop-pair' | 'drop-launch' | 'drop-heights' | 'stack-bounce' | 'tilt-ramp' | 'loop-heights' | 'harmonic-stack' | 'dome-slide' | 'hinged-board';
-export type SegKind = 'hook' | 'promise' | 'halfway' | 'question' | 'choices' | 'pause' | 'reveal' | 'replay' | 'realtime' | 'winner' | 'why' | 'score' | 'end';
+export type SegKind = 'hook' | 'promise' | 'halfway' | 'question' | 'choices' | 'pause' | 'reveal' | 'replay' | 'realtime' | 'winner' | 'why' | 'score' | 'end' | 'endcard';
 
 export interface Choice {
   key: string;
