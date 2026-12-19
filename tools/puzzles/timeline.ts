@@ -167,7 +167,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
       // a still opening (nothing may move before the pick) loops with a fast REWIND of the real run back to the set-up
       if (L.loopBackRewind) {
         const last = tl.simMaps[tl.simMaps.length - 1].pts;
-        tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, last[last.length - 1][1]], [lb.to, L.start]]});
+        tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, Math.min(last[last.length - 1][1], L.rewindFrom ?? Infinity)], [lb.to, L.start]]}); // rewindFrom: where the motion really ends (skip the still tail)
         tl.sfx.push({t: lb.from, type: 'whoosh', gain: 0.7});
       } else tl.simMaps.push({from: lb.from, to: lb.to, puzzle: pz.id, pts: [[lb.from, s0], [lb.to, L.start]]});
       tl.texts.push({from: r3(lb.from + 0.04), to: r3(lb.to + 0.5), kind: 'question', text: L.question, center: true}); // runs past the end: no fade-out at the loop point

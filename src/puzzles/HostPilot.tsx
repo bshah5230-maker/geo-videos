@@ -45,7 +45,7 @@ export const hostStateAt = (cfg: HostConfig, vt: number) => {
   const pose = blend(pa as Num, pb as Num, u) as Pose;
   pose.face = (u < 0.5 ? pa.face : pb.face) ?? 'neutral';
   // a little life: breathing, plus a bounce while excited (animation only)
-  const bob = pose.face === 'excited' ? Math.abs(Math.sin(vt * 9)) * 0.12 : Math.sin(vt * 2.4) * 0.008;
+  const bob = pose.face === 'excited' ? Math.abs(Math.sin(vt * 9)) * 0.06 : Math.sin(vt * 2.4) * 0.008;
   pose.root = {...(pose.root ?? {}), y: (pose.root?.y ?? 0) + bob};
   const lever = (a.lever ?? 0) * (1 - u) + (b.lever ?? a.lever ?? 0) * u;
   return {pose, lever};

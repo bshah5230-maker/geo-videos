@@ -134,6 +134,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                     fontSize: t.kind === 'winner' ? (portrait ? 104 : 140) : portrait ? 66 : 64,
                     maxWidth: maxW,
                     textAlign: 'center',
+                    textWrap: 'balance', // even lines: never a lone last word
                     color: t.kind === 'winner' ? '#fff' : INK,
                     background: t.kind === 'winner' ? '#14213d' : '#fff',
                     padding: t.kind === 'winner' ? '6px 50px' : '8px 34px',
