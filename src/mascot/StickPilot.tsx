@@ -17,14 +17,14 @@ export type PilotDesign = {
   badge: string; // badge text, e.g. "01"
 };
 
-export type Face = 'neutral' | 'happy' | 'think' | 'shock' | 'squint' | 'focus' | 'dizzy';
+export type Face = 'neutral' | 'happy' | 'think' | 'shock' | 'squint' | 'focus' | 'dizzy' | 'excited' | 'confident' | 'nervous' | 'terrified' | 'embarrassed' | 'triumphant' | 'toldyou';
 
 export type Pose = {
   root?: {y?: number; x?: number; rx?: number; ry?: number; rz?: number}; // pelvis offset (m) + body rotation
   spine?: {x?: number; z?: number}; // + x = lean forward
   head?: {x?: number; y?: number; z?: number}; // + x = nod down, y = turn, z = tilt
-  armL?: {fwd?: number; out?: number; twist?: number; elbow?: number};
-  armR?: {fwd?: number; out?: number; twist?: number; elbow?: number};
+  armL?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean};
+  armR?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean};
   legL?: {fwd?: number; out?: number; knee?: number};
   legR?: {fwd?: number; out?: number; knee?: number};
   face?: Face;
@@ -118,6 +118,131 @@ const faceTex = (face: Face) => {
         }
         g.stroke();
       }
+      break;
+    case 'excited': // big bright eyes with sparkles
+      pill(L, Y, 54, 92);
+      pill(R, Y, 54, 92);
+      g.fillStyle = '#000';
+      for (const x of [L, R]) {
+        g.beginPath();
+        g.arc(x + 9, Y - 22, 10, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#fff';
+      for (const [x, y, r] of [[L - 62, Y - 44, 13], [R + 62, Y - 44, 13], [R + 78, Y + 18, 8]] as [number, number, number][]) {
+        g.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (Math.PI / 4) * k;
+          const rr = k % 2 ? r * 0.35 : r;
+          g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        }
+        g.closePath();
+        g.fill();
+      }
+      break;
+    case 'confident': // calm, half-lidded: flat top lids
+      for (const x of [L, R]) {
+        g.beginPath();
+        g.ellipse(x, Y + 12, 30, 34, 0, 0, Math.PI);
+        g.fill();
+        g.fillRect(x - 30, Y + 4, 60, 10);
+      }
+      g.lineWidth = 12;
+      g.beginPath();
+      g.moveTo(L - 34, Y - 16);
+      g.lineTo(L + 30, Y - 10);
+      g.moveTo(R - 30, Y - 10);
+      g.lineTo(R + 34, Y - 16);
+      g.stroke();
+      break;
+    case 'nervous': // small eyes glancing sideways + a sweat drop
+      pill(L - 22, Y + 6, 30, 46);
+      pill(R - 22, Y + 6, 30, 46);
+      g.lineWidth = 10;
+      g.beginPath();
+      g.moveTo(L - 40, Y - 34);
+      g.lineTo(L + 4, Y - 26);
+      g.moveTo(R - 44, Y - 26);
+      g.lineTo(R, Y - 34);
+      g.stroke();
+      g.fillStyle = '#9fe0ff';
+      g.beginPath();
+      g.moveTo(R + 70, Y - 40);
+      g.quadraticCurveTo(R + 92, Y - 4, R + 70, Y + 8);
+      g.quadraticCurveTo(R + 48, Y - 4, R + 70, Y - 40);
+      g.fill();
+      break;
+    case 'terrified': // huge eyes, tiny pupils, wobble lines
+      for (const x of [L - 8, R + 8]) {
+        g.beginPath();
+        g.arc(x, Y, 46, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = '#000';
+      for (const x of [L - 8, R + 8]) {
+        g.beginPath();
+        g.arc(x, Y + 4, 7, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.strokeStyle = '#fff';
+      g.lineWidth = 6;
+      for (const [x, d] of [[L - 76, -1], [R + 76, 1]] as [number, number][]) {
+        g.beginPath();
+        for (let k = 0; k <= 12; k++) g[k ? 'lineTo' : 'moveTo'](x + d * (k % 2 ? 8 : 0), Y - 40 + k * 7);
+        g.stroke();
+      }
+      break;
+    case 'embarrassed': // eyes closed in soft down-arcs + pink blush
+      g.lineWidth = 15;
+      for (const x of [L, R]) {
+        g.beginPath();
+        g.arc(x, Y - 6, 28, 0.15 * Math.PI, 0.85 * Math.PI);
+        g.stroke();
+      }
+      g.strokeStyle = '#ff7ab8';
+      g.lineWidth = 8;
+      for (const x of [L - 10, R + 10])
+        for (let k = 0; k < 3; k++) {
+          g.beginPath();
+          g.moveTo(x - 18 + k * 14, Y + 50);
+          g.lineTo(x - 8 + k * 14, Y + 34);
+          g.stroke();
+        }
+      break;
+    case 'triumphant': // bold happy arcs + star glints
+      g.lineWidth = 20;
+      for (const x of [L, R]) {
+        g.beginPath();
+        g.arc(x, Y + 22, 34, 1.15 * Math.PI, 1.85 * Math.PI);
+        g.stroke();
+      }
+      for (const [x, y, r] of [[L - 66, Y - 46, 16], [R + 66, Y - 46, 16]] as [number, number, number][]) {
+        g.beginPath();
+        for (let k = 0; k < 10; k++) {
+          const a = (Math.PI / 5) * k - Math.PI / 2;
+          const rr = k % 2 ? r * 0.42 : r;
+          g[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+        }
+        g.closePath();
+        g.fill();
+      }
+      break;
+    case 'toldyou': // smug: one eye winking (^), the other half-lidded
+      g.lineWidth = 16;
+      g.beginPath();
+      g.moveTo(L - 28, Y + 10);
+      g.lineTo(L, Y - 14);
+      g.lineTo(L + 28, Y + 10);
+      g.stroke();
+      g.beginPath();
+      g.ellipse(R, Y + 10, 28, 30, 0, 0, Math.PI);
+      g.fill();
+      g.fillRect(R - 28, Y + 2, 56, 10);
+      g.lineWidth = 11;
+      g.beginPath();
+      g.moveTo(R - 30, Y - 22);
+      g.lineTo(R + 32, Y - 8);
+      g.stroke();
       break;
     case 'squint': // > <  (comedic "oof", never injury)
       g.lineWidth = 16;
@@ -216,6 +341,12 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
         <mesh material={m.glove} position={[0, -0.28, 0]} scale={[1, 1.15, 0.85]} castShadow>
           <sphereGeometry args={[0.058, 18, 14]} />
         </mesh>
+        {a.thumb ? (
+          // thumbs-up: a thumb along the glove's local +z (points up when the forearm is level)
+          <mesh material={m.glove} position={[0, -0.27, 0.075]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.022, 0.05, 6, 12]} />
+          </mesh>
+        ) : null}
       </group>
     </group>
   );
