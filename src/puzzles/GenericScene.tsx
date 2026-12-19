@@ -144,7 +144,20 @@ const Solid: React.FC<{geo: THREE.BufferGeometry; mat: THREE.Material; bp: numbe
   );
 };
 
-export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean | 'tags'; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]; letters?: boolean}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = [], letters = true}) => {
+// cinematic rim: brightest where the surface turns away from the camera = a clean glowing edge line
+const RIM = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+  uniforms: {col: {value: new THREE.Color('#a8ecff').multiplyScalar(1.5)}},
+  vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vN = normalMatrix*normal; vV = -mv.xyz; gl_Position = projectionMatrix*mv; }',
+  fragmentShader: 'uniform vec3 col; varying vec3 vN; varying vec3 vV; void main(){ float e = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0); float r = 1.0 - e; float f = pow(r, 6.0); gl_FragColor = vec4(clamp(col * f, 0.0, 4.0), 1.0); }',
+});
+
+const RIM_BALL = RIM.clone();
+RIM_BALL.uniforms = {col: {value: new THREE.Color('#ffd6d0').multiplyScalar(3.2)}};
+
+export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trails: boolean; badges: boolean | 'tags'; portrait?: boolean; gridAlpha?: number; marks?: boolean; hideShapes?: string[]; letters?: boolean; cine?: boolean}> = ({sim, st, bp, trails, badges, portrait = false, gridAlpha = 1, marks = true, hideShapes = [], letters = true, cine = false}) => {
   const g = sim as unknown as G;
   const res = useMemo(() => {
     const objs = g.objects.map((o) => {
@@ -166,7 +179,9 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       else if (s.shape === 'tube') geo = new THREE.CylinderGeometry(s.size[0], s.size[0], s.size[1], 48, 1, true);
       else geo = new THREE.SphereGeometry(s.size[0], 96, 48, 0, Math.PI * 2, 0, Math.PI / 2); // hemisphere
       let mat: THREE.Material;
-      if (s.material === 'glass') mat = new THREE.MeshPhysicalMaterial({color: '#dff3ff', transparent: true, opacity: 0.16, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false});
+      // cinematic hall: solid props become dark polished stone so the glows carry the frame
+      if (cine && s.material !== 'glass' && !s.glow) mat = new THREE.MeshPhysicalMaterial({color: '#3c9ad8', roughness: 0.55, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.75, specularIntensity: 0.35, sheen: 0.4, sheenColor: new THREE.Color('#bfefff')}); // glossy icy-blue, soft highlights (no hotspot)
+      else if (s.material === 'glass') mat = new THREE.MeshPhysicalMaterial({color: '#dff3ff', transparent: true, opacity: 0.16, roughness: 0.05, side: THREE.DoubleSide, depthWrite: false});
       else if (s.material === 'ice') mat = new THREE.MeshPhysicalMaterial({color: s.color, roughness: 0.08, clearcoat: 1, transmission: 0.25, thickness: 0.5, transparent: true, opacity: 0.92});
       else if (s.glow) mat = new THREE.MeshBasicMaterial({color: s.color, toneMapped: false});
       else mat = new THREE.MeshStandardMaterial({color: s.color ?? '#ffffff', roughness: 0.55});
@@ -203,7 +218,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
     // one neutral ghost material for every object: trails look identical, so they never hint
     const ghostMat = new THREE.MeshBasicMaterial({color: '#ffffff', transparent: true});
     return {objs, statics, tracks, grid, tags, markTex, ghostMat};
-  }, [g]);
+  }, [g, cine]);
 
   // Shorts: the camera is close, so a lighter, shorter trail (it must never hide the object)
   const ghosts = trails ? (portrait ? [0.06, 0.12, 0.18, 0.24] : [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4]) : [];
@@ -234,7 +249,10 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       )}
       {res.statics.map(({s, geo, mat}, k) =>
         (s.hideAfter !== undefined && st > s.hideAfter) || hideShapes.includes(s.shape) ? null : (
-          <Solid key={`s${k}`} geo={geo} mat={mat} bp={bp} position={s.pos} rotation={s.rot} />
+          <group key={`s${k}`}>
+            <Solid geo={geo} mat={mat} bp={bp} position={s.pos} rotation={s.rot} />
+            {cine && s.material !== 'glass' && !s.glow && <mesh geometry={geo} material={RIM} position={s.pos as [number, number, number]} rotation={(s.rot ?? [0, 0, 0]) as [number, number, number]} scale={1.004} />}
+          </group>
         ),
       )}
       {res.tracks.map(({tr, top, rails}, k) => (
@@ -257,8 +275,16 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
         </group>
       ))}
       {g.objects.map((o, i) => (
-        <group key={`o${i}`}>
+        <group key={`o${i}`} renderOrder={cine ? 2 : 0}>
           {drawBody(i, st)}
+          {cine && o.shape === 'sphere' && (() => {
+            poseAt(sim, i, st, P, Q);
+            return (
+              <mesh material={RIM_BALL} position={[P.x, P.y, P.z]}>
+                <sphereGeometry args={[(o.size?.[0] ?? 0.1) * 1.01, 48, 32]} />
+              </mesh>
+            );
+          })()}
           {o.trail &&
             ghosts.map((d, k) => {
               // a ghost only where the object really was earlier (never stacked on top of it at rest)

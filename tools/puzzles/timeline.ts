@@ -117,6 +117,15 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     tl.simMaps.push({from: rs.from, to: rs.to, puzzle: pz.id, pts});
     tl.sfx.push({t: rs.from, type: 'start'});
     text(rs.from + 0.1, rs.to, 'slowmo', 'SLOW MOTION');
+    // optional replay: a quick cut to a second angle (cinematic look), before the answer text
+    if (L.replay) {
+      const rp: [number, number][] = [[r3(t), L.replay.from]];
+      const rpl = seg('replay', (L.replay.to - L.replay.from) / L.replay.speed, pz.id, n);
+      rp.push([r3(rpl.to), L.replay.to]);
+      tl.simMaps.push({from: rpl.from, to: rpl.to, puzzle: pz.id, pts: rp});
+      text(rpl.from + 0.05, rpl.to, 'replay', 'REPLAY');
+      tl.sfx.push({t: rpl.from, type: 'whoosh', gain: 0.7});
+    }
     const ws = seg('winner', T.winner, pz.id, n);
     const settle = Math.min(endState(pz.id), Math.max(st, lastFinish(pz.id)) + 0.4);
     tl.simMaps.push({from: ws.from, to: ws.to, puzzle: pz.id, pts: [[ws.from, st], [ws.from + 0.6, settle], [ws.to, settle]]});

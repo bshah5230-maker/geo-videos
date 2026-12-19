@@ -10,6 +10,7 @@ import '@fontsource/inter/700.css';
 import '@fontsource/inter/900.css';
 import {Fx} from '../show/Show';
 import {Chamber, type ChamberLook} from './Chamber';
+import {CinematicChamber, CineLights, DomeMarks, type CineLook} from './CinematicChamber';
 import {Trails} from './Trails';
 import {cameraAt, Cam} from './camera';
 import {segmentAt, simAt, useEpisode, poseAt} from './data';
@@ -137,9 +138,10 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
   // blueprint draw-on during the promise intro: lines first, then the set fills in
   const bp = seg.kind === 'promise' ? 1 - Math.min(1, Math.max(0, (vt - seg.from) / (seg.to - seg.from) - 0.35) / 0.45) : 0;
   // look: 'chamber' = architectural test chamber + glowing path trails (drawn only from the reveal on)
-  const look = (ep.tl as unknown as {look?: {kind: string; palette: ChamberLook; trailFrom: number; trailRadius: number; bloomThreshold: number}}).look;
-  const chamber = look?.kind === 'chamber' && !thumb;
-  const pathTrails = chamber && ['reveal', 'winner', 'endcard'].includes(seg.kind);
+  const look = (ep.tl as unknown as {look?: {kind: string; palette: ChamberLook & CineLook; trailFrom: number; trailRadius: number; trailFade?: number; bloomThreshold: number; exposure?: number; fog?: [number, number]; domeMarks?: {label: string; y: number}[]; hall?: {W: number; H: number; D: number; back: number}}}).look;
+  const cine = look?.kind === 'cinematic' && !thumb; // dark cinematic hall + neon trails
+  const chamber = (look?.kind === 'chamber' || cine) && !thumb;
+  const pathTrails = chamber && ['reveal', 'replay', 'winner', 'endcard'].includes(seg.kind);
   const trails = chamber ? false : thumb ? !!thumb.trails : ['reveal', 'replay', 'hook'].includes(seg.kind);
   const light: [[number, number, number], number] = gsim.generic && gsim.grid
     ? [[gsim.grid.pos[0], gsim.grid.h * 0.3, 0], Math.max(gsim.grid.w, gsim.grid.h) * 0.75]
@@ -150,17 +152,20 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
   const pIdx = ep.tl.puzzles.findIndex((p) => p.id === puzzle);
   const act = [...acts].reverse().find((a) => ep.tl.puzzles.findIndex((p) => p.id === a.from) <= pIdx);
   const mix = (a: string, b: string | undefined, k: number) => (b ? '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString() : a);
-  const bTop = chamber ? look!.palette.wall : thumb?.top ?? mix(ep.tl.studio.top, act?.tint, 0.45);
-  const bHor = chamber ? look!.palette.wall : thumb?.horizon ?? mix(ep.tl.studio.horizon, act?.tint, 0.3);
+  const bTop = cine ? look!.palette.haze : chamber ? look!.palette.wall : thumb?.top ?? mix(ep.tl.studio.top, act?.tint, 0.45);
+  const bHor = cine ? look!.palette.haze : chamber ? look!.palette.wall : thumb?.horizon ?? mix(ep.tl.studio.horizon, act?.tint, 0.3);
   return (
     <AbsoluteFill style={{background: bHor}}>
-      <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: thumb?.exposure ?? 1.0}}>
+      <ThreeCanvas width={width} height={height} camera={{fov: 40, position: [3, 2, -2]}} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: thumb?.exposure ?? (cine ? look!.exposure ?? 0.9 : 1.0)}}>
         <CameraRig cam={cam} />
         <Backdrop top={bTop} horizon={bHor} />
         {!chamber && <fog attach="fog" args={[bHor, 14, 70]} />}
-        <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />
-        {chamber && gsim.grid && <Chamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -1.8)} />}
-        {pathTrails && <Trails sim={sim} from={look!.trailFrom} st={st} radius={look!.trailRadius} />}
+        {cine && <fog attach="fog" args={[look!.palette.haze, ...(look!.fog ?? [10, 45])]} />}
+        {cine ? <CineLights look={look!.palette} c={light[0]} s={light[1]} /> : <Lights c={light[0]} s={light[1]} keyC={act?.key} rimC={act?.rim} />}
+        {chamber && !cine && gsim.grid && <Chamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -1.8)} />}
+        {cine && gsim.grid && (look!.hall ? <CinematicChamber look={look!.palette} cx={0} zBack={look!.hall.back} W={look!.hall.W} H={look!.hall.H} D={look!.hall.D} /> : <CinematicChamber look={look!.palette} cx={gsim.grid.pos[0]} zBack={Math.min(gsim.grid.pos[2] ?? -1, -2.2)} />)}
+        {cine && look!.domeMarks && (gsim.statics ?? []).filter((x: {shape: string}) => x.shape === 'hemisphere').map((x: {size: number[]; pos: number[]}, k: number) => <DomeMarks key={k} R={x.size[0]} pos={x.pos} marks={look!.domeMarks!} overlay={['hook', 'pause', 'question', 'choices'].includes(seg.kind)} />)}
+        {pathTrails && <Trails sim={sim} from={look!.trailFrom} st={st} radius={look!.trailRadius} fade={look!.trailFade} style={cine ? 'neon' : 'outlined'} />}
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.003, 0]} receiveShadow visible={!chamber}>
           <planeGeometry args={[300, 300]} />
           <meshStandardMaterial color={thumb?.floor ?? ep.tl.studio.floor} roughness={0.9} />
@@ -168,10 +173,10 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
         {sim.sim === 'roll-race' && <RollRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'track-race' && <TrackRace sim={sim} st={st} colors={pz.colors} badges={badges === true} />}
         {sim.sim === 'domino-grow' && <Dominoes sim={sim} st={st} />}
-        {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb ? false : badges} portrait={height > width} gridAlpha={chamber ? 0 : thumb?.gridAlpha ?? 1} marks={!thumb && !chamber} hideShapes={thumb?.hideShapes} letters={!(chamber && sim.objects?.length === 1)} />}
+        {gsim.generic && <GenericScene sim={sim} st={st} bp={thumb ? 0 : bp} trails={trails} badges={thumb || cine ? false : badges} portrait={height > width} gridAlpha={chamber ? 0 : thumb?.gridAlpha ?? 1} marks={!thumb && !chamber} hideShapes={thumb?.hideShapes} letters={!(chamber && sim.objects?.length === 1)} cine={cine} />}
         {!thumb && <Particles events={fxEvents.sim[puzzle] ?? []} now={st} />}
         {!thumb && <Particles events={fxEvents.video.filter((e) => ep.tl.checks.find((c) => c.t === e.t)?.puzzle === puzzle)} now={vt} />}
-        {fx && <Fx replay={seg.kind === 'replay'} bloom={chamber ? 0.6 : 0.25} threshold={chamber ? look!.bloomThreshold : 0.985} vignette={0.18} replayVignette={0.4} />}
+        {fx && <Fx replay={seg.kind === 'replay'} bloom={cine ? 1.1 : chamber ? 0.6 : 0.25} threshold={chamber ? look!.bloomThreshold : 0.985} vignette={cine ? 0.45 : 0.18} replayVignette={0.5} hdr={cine} />}
       </ThreeCanvas>
       {!thumb && <Overlay tl={ep.tl} sims={ep.sims} vt={vt} beats={ep.beats} accent={act?.accent} portrait={portrait} />}
     </AbsoluteFill>

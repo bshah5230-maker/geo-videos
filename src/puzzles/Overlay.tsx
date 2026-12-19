@@ -28,6 +28,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
   // Shorts (9:16): keep clear of YouTube's top bar, right-side buttons and bottom caption area
   const PT = portrait ? 190 : 0; // extra top offset
   const maxW = portrait ? 960 : 1650;
+  const midLayout = portrait && tl.choices.some((c) => c.place === 'mid'); // loop Shorts layout
+  const hi = midLayout && !!(tl as unknown as {look?: {wide?: unknown}}).look?.wide; // wide-shot Shorts: overlays sit higher, the set-up gets the lower 55%
   const {fps} = useVideoConfig();
   const A = useAnim();
   const f = (t: number) => Math.round(t * fps);
@@ -93,7 +95,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                 </AbsoluteFill>
               );
             return (
-              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t.kind === 'pause' ? 120 : 150) + PT, opacity: o}}>
+              <AbsoluteFill key={i} style={{justifyContent: 'flex-start', alignItems: 'center', paddingTop: (t.kind === 'pause' ? (hi ? 0 : 120) : 150) + PT, opacity: o}}>
                 <div style={{background: t.kind === 'pause' ? YEL : '#fff', borderRadius: 30, padding: '18px 48px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1600}}>
                   <div style={{fontFamily: DISPLAY, fontSize: t.kind === 'pause' ? (portrait ? 96 : 112) : portrait ? 82 : 96, textAlign: 'center', lineHeight: 1.05, color: INK}}>{t.text}</div>
                 </div>
@@ -224,7 +226,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           const compact = vt >= choice.compactAt;
           const outO = interpolate(vt, [choice.to - 0.2, choice.to], [1, 0], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
           return (
-            <div style={{position: 'absolute', left: 0, right: 0, ...(choice.place === 'mid' ? {top: portrait ? 600 : 380} : {bottom: (compact ? 50 : 70) + (portrait ? 330 : 0)}), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : choice.place === 'mid' ? 40 : portrait ? 16 : 40, opacity: outO}}>
+            <div style={{position: 'absolute', left: 0, right: 0, ...(choice.place === 'mid' ? {top: portrait ? (hi ? 600 : 720) : 380} : {bottom: (compact ? 50 : 70) + (portrait ? 330 : 0)}), display: 'flex', flexDirection: 'row', flexWrap: portrait ? 'wrap' : 'nowrap', padding: portrait ? '0 40px' : 0, alignItems: 'center', justifyContent: 'center', gap: compact ? 22 : choice.place === 'mid' ? 40 : portrait ? 16 : 40, opacity: outO}}>
               {choice.items.map((it, k) => {
                 const at = choice.from + (choice.place === 'mid' ? 0.05 : 0.35) + k * ((choice as {step?: number}).step ?? 0.55);
                 if (vt < at) return null;
@@ -235,8 +237,8 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
                   </div>
                 ) : (
                   <div key={it.key} style={{display: 'flex', alignItems: 'center', gap: 22, background: '#fff', borderRadius: 30, padding: portrait ? '8px 26px 8px 10px' : '16px 40px 16px 16px', boxShadow: card, transform: `scale(${s}) translateY(${(1 - s) * 40}px)`, borderBottom: `10px solid ${it.color}`}}>
-                    <div style={{width: choice.place === 'mid' ? 120 : portrait ? 76 : 110, height: choice.place === 'mid' ? 120 : portrait ? 76 : 110, borderRadius: 60, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
-                    <div style={{fontFamily: DISPLAY, fontSize: choice.place === 'mid' ? 96 : portrait ? 56 : 78, color: INK}}>{it.label}</div>
+                    <div style={{width: choice.place === 'mid' ? 100 : portrait ? 76 : 110, height: choice.place === 'mid' ? 100 : portrait ? 76 : 110, borderRadius: 60, background: it.color, color: '#fff', fontFamily: DISPLAY, fontSize: 74, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>{it.key}</div>
+                    <div style={{fontFamily: DISPLAY, fontSize: choice.place === 'mid' ? 80 : portrait ? 56 : 78, color: INK}}>{it.label}</div>
                   </div>
                 );
               })}
@@ -247,12 +249,13 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
       {/* 3-2-1 countdown (tournament Lottie ring) */}
       {tl.countdown.map((c, i) => (
         <Sequence key={`cd${i}`} from={f(c.t)} durationInFrames={f(0.95)} layout="none">
-          <AbsoluteFill style={{justifyContent: 'center', alignItems: 'center', paddingTop: 120}}>
-            <div style={{position: 'relative', width: 460, height: 460}}>
+          {/* loop Shorts: a smaller ring between "PAUSE AND PICK!" and the answer pills, clear of the object */}
+          <AbsoluteFill style={midLayout ? {alignItems: 'center', justifyContent: 'flex-start', paddingTop: hi ? 330 : 440} : {justifyContent: 'center', alignItems: 'center', paddingTop: 120}}>
+            <div style={{position: 'relative', width: midLayout ? 260 : 460, height: midLayout ? 260 : 460}}>
               <div style={{position: 'absolute', inset: 0}}>
                 <Lottie animationData={ring as unknown as LottieAnimationData} loop={false} />
               </div>
-              <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: DISPLAY, fontSize: 210, color: '#fff'}}>{c.n}</div>
+              <div style={{position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: DISPLAY, fontSize: midLayout ? 120 : 210, color: '#fff'}}>{c.n}</div>
             </div>
           </AbsoluteFill>
         </Sequence>

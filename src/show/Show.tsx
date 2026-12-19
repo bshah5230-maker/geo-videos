@@ -125,7 +125,7 @@ const CameraRig: React.FC<{cam: CamState}> = ({cam}) => {
 };
 
 // Hold the first frame of each render tab until the postprocessing composer exists.
-export const Fx: React.FC<{replay: boolean; bloom?: number; threshold?: number; vignette?: number; replayVignette?: number}> = ({replay, bloom = 0.35, threshold = 0.9, vignette = 0.32, replayVignette = 0.65}) => {
+export const Fx: React.FC<{replay: boolean; bloom?: number; threshold?: number; vignette?: number; replayVignette?: number; hdr?: boolean}> = ({replay, bloom = 0.35, threshold = 0.9, vignette = 0.32, replayVignette = 0.65, hdr = false}) => {
   const ref = useRef<{passes: unknown[]} | null>(null);
   const advance = useThree((s) => s.advance);
   const [h] = useState(() => delayRender('postprocessing ready', {timeoutInMilliseconds: 30000}));
@@ -143,8 +143,8 @@ export const Fx: React.FC<{replay: boolean; bloom?: number; threshold?: number; 
     return () => cancelAnimationFrame(raf);
   }, [advance, h]);
   return (
-    <EffectComposer ref={ref as never} multisampling={0} frameBufferType={THREE.UnsignedByteType} enableNormalPass={false}>
-      <Bloom intensity={bloom} luminanceThreshold={threshold} luminanceSmoothing={0.1} mipmapBlur />
+    <EffectComposer ref={ref as never} multisampling={0} frameBufferType={hdr ? THREE.HalfFloatType : THREE.UnsignedByteType} enableNormalPass={false}>
+      <Bloom intensity={bloom} luminanceThreshold={threshold} luminanceSmoothing={0.1} mipmapBlur {...(hdr ? {radius: 0.75, levels: 8} : {})} />
       <Vignette offset={0.3} darkness={replay ? replayVignette : vignette} />
     </EffectComposer>
   );

@@ -73,9 +73,46 @@ export const runShortRules = (ep, epPath, phase, work) => {
     const sim = JSON.parse(fs.readFileSync(path.join(work, `${pz.id}.json`), 'utf8'));
     // 9:16 framing: the main object fills at least 15% of the screen height in every tracked shot
     const sz = sim.sizesP ?? {};
-    const shots = ['hook', 'question', 'reveal', 'replay'].filter((k) => typeof sz[k] === 'number');
+    const wide = tl.look?.wide;
+    const shots = (wide ? ['reveal', 'replay'] : ['hook', 'question', 'reveal', 'replay']).filter((k) => typeof sz[k] === 'number');
     const low = shots.filter((k) => sz[k] < 0.15);
-    add('Structure', 'Main object ≥ 15% of screen height (opening, question, reveal, replay)', shots.length >= 3 && !low.length, `${sz.main}: ` + shots.map((k) => `${k} ${(sz[k] * 100).toFixed(0)}%`).join(', '));
+    add('Structure', wide ? 'Main object ≥ 15% of screen height in the close-ups (reveal, replay)' : 'Main object ≥ 15% of screen height (opening, question, reveal, replay)', shots.length >= (wide ? 2 : 3) && !low.length, `${sz.main}: ` + shots.map((k) => `${k} ${(sz[k] * 100).toFixed(0)}%`).join(', '));
+    if (wide) {
+      // wide establishing shot (hook + pause): project the dome and the ball through the wide camera
+      // (at the start and end of the push-in) and check the whole set-up is in frame and readable
+      const dome = (sim.statics ?? []).find((x) => x.shape === 'hemisphere');
+      const ball = (sim.objects ?? []).find((o) => o.shape === 'sphere');
+      const ar = 9 / 16;
+      const proj = (cam, p) => {
+        const f = [cam.target[0] - cam.pos[0], cam.target[1] - cam.pos[1], cam.target[2] - cam.pos[2]];
+        const fl = Math.hypot(...f);
+        const F = f.map((v) => v / fl);
+        let Rt = [F[1] * 0 - F[2] * 1, F[2] * 0 - F[0] * 0, F[0] * 1 - F[1] * 0];
+        const rl = Math.hypot(...Rt);
+        Rt = Rt.map((v) => v / rl);
+        const U = [Rt[1] * F[2] - Rt[2] * F[1], Rt[2] * F[0] - Rt[0] * F[2], Rt[0] * F[1] - Rt[1] * F[0]];
+        const d = [p[0] - cam.pos[0], p[1] - cam.pos[1], p[2] - cam.pos[2]];
+        const z = d[0] * F[0] + d[1] * F[1] + d[2] * F[2];
+        const t = Math.tan(((cam.fov / 2) * Math.PI) / 180);
+        return [(d[0] * Rt[0] + d[1] * Rt[1] + d[2] * Rt[2]) / (z * t * ar), (d[0] * U[0] + d[1] * U[1] + d[2] * U[2]) / (z * t)];
+      };
+      const cams = [wide, {...wide, pos: wide.pos.map((v, i) => wide.target[i] + (v - wide.target[i]) * (1 - (wide.push ?? 0.1)))}];
+      const R = dome?.size?.[0] ?? 1;
+      const c = dome?.pos ?? [0, 0, 0];
+      const rb = ball?.size?.[0] ?? 0.1;
+      const res = cams.map((cam) => {
+        const L = proj(cam, [c[0] - R, c[1], c[2]]);
+        const Rr = proj(cam, [c[0] + R, c[1], c[2]]);
+        const T = proj(cam, [c[0], c[1] + R + 2 * rb, c[2]]);
+        const B = proj(cam, [c[0], c[1], c[2] + R]);
+        const b0 = proj(cam, [c[0], c[1] + R + rb - rb, c[2]]);
+        const b1 = proj(cam, [c[0], c[1] + R + rb + rb, c[2]]);
+        return {inFrame: [L, Rr, T, B].every(([x, y]) => Math.abs(x) <= 1 && Math.abs(y) <= 1), width: (Rr[0] - L[0]) / 2, height: (T[1] - Math.min(B[1], L[1])) / 2, ball: (b1[1] - b0[1]) / 2, ballTopPx: Math.round((1 - (b1[1] + 1) / 2) * 1920)};
+      });
+      add('Structure', 'Wide shot (hook + pause): whole dome in frame, dome ≥ 60% of width, ball ≥ 3% of height', res.every((r) => r.inFrame && r.width >= 0.6 && r.ball >= 0.03), res.map((r) => `dome ${(r.width * 100).toFixed(0)}% wide ${(r.height * 100).toFixed(0)}% tall, ball ${(r.ball * 100).toFixed(1)}% tall, in frame ${r.inFrame}`).join(' → '));
+      const chipBottom = tl.look?.wide ? 920 : 1060; // lowest answer pill (portrait px)
+      add('Layout', 'Answer chips + countdown stay above the ball in the wide shot', res.every((r) => r.ballTopPx > chipBottom + 40), res.map((r) => `ball top at ${r.ballTopPx}px`).join(' → '));
+    }
     // first second = the question at full strength over motion
     const hk = tl.segments.find((s) => s.kind === 'hook');
     const q0t = tl.texts.find((t) => t.kind === 'question');
