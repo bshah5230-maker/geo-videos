@@ -125,7 +125,7 @@ export const runShortRules = (ep, epPath, phase, work) => {
         add('Mascot', 'Family-friendly faces only (no knocked-out eyes)', faces.every((f) => ['neutral', 'focus', 'happy', 'think', 'shock', 'squint', 'dizzy'].includes(f)), faces.join(', '));
       }
     }
-    // HOST (Pilo presents the experiment): in frame and ≥ 15% of the frame height in every shot, locked design,
+    // HOST (a character presents the experiment): in frame and ≥ 15% of the frame height in every shot, locked design,
     // a consistent emotional arc, and the release is the only thing his animation touches
     if (pz.loop?.host && tl.host) {
       const h = tl.host;

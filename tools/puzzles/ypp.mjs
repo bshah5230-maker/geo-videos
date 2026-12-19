@@ -53,7 +53,7 @@ export const yppChecks = (ep, epPath, {short = false} = {}) => {
   // a title must not give the answer away or promise more than happens
   const title = ep.title ?? pzs[0]?.loop?.title ?? '';
   const answers = pzs.flatMap((p) => [...(p.winner ?? []), p.loop?.answer].filter(Boolean)).map((w) => w.toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim()).filter((w) => w.length > 3);
-  // an answer phrase that is also part of the question (e.g. "...land in the cup?" / "IN THE CUP!") is not a leak
+  // an answer phrase that is also part of the question itself is not a leak
   const qText = pzs.flatMap((p) => [p.loop?.question, ...(Array.isArray(p.question) ? p.question : [p.question])]).filter(Boolean).join(' ').toUpperCase().replace(/[^A-Z0-9 ]/g, '');
   const leaky = title && answers.some((a) => title.toUpperCase().replace(/[^A-Z0-9 ]/g, '').includes(a) && !qText.includes(a));
   add('5 GUIDELINES: honest title (no answer, no hype)', !leaky && !HYPE.test(title) && !FAKE_STAT.some((re) => re.test(title)), title || '(title set at upload)');
