@@ -26,10 +26,13 @@ export type Face = 'neutral' | 'happy' | 'think' | 'shock' | 'squint' | 'focus' 
 
 export type Pose = {
   root?: {y?: number; x?: number; rx?: number; ry?: number; rz?: number}; // pelvis offset (m) + body rotation
-  spine?: {x?: number; z?: number}; // + x = lean forward
+  spine?: {x?: number; z?: number; y?: number}; // + x = lean forward, y = twist
   head?: {x?: number; y?: number; z?: number}; // + x = nod down, y = turn, z = tilt
-  armL?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean};
-  armR?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean};
+  armL?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean; wrist?: [number, number, number]};
+  armR?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean; wrist?: [number, number, number]};
+  shrug?: number; // 0..1 lifts both shoulders (motion layer)
+  hop?: number; // jump height (m) of a repeating little hop while held (motion layer)
+  fromBase?: ('arms' | 'spine' | 'head' | 'pelvis' | 'legs')[]; // parts taken from the base motion clip (motion layer)
   legL?: {fwd?: number; out?: number; knee?: number};
   legR?: {fwd?: number; out?: number; knee?: number};
   face?: Face;
@@ -322,7 +325,7 @@ const Bone: React.FC<{len: number; r: number; mat: THREE.Material}> = ({len, r, 
   </mesh>
 );
 
-export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: [number, number, number]; rotationY?: number; scale?: number; joints?: Joints; pelvisPos?: [number, number, number]; live?: LiveFace}> = ({design, pose = {}, position = [0, 0, 0], rotationY = 0, scale = 1, joints, pelvisPos, live}) => {
+export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: [number, number, number]; rotationY?: number; scale?: number; joints?: Joints; pelvisPos?: [number, number, number]; live?: LiveFace; shoulderLift?: [number, number]}> = ({design, pose = {}, position = [0, 0, 0], rotationY = 0, scale = 1, joints, pelvisPos, live, shoulderLift}) => {
   const J = (k: JointName, e: THREE.Euler | [number, number, number]) => (joints?.[k] ? {quaternion: joints[k]} : {rotation: e});
   const m = useMemo(() => {
     const st = (c: string, rough = 0.45, metal = 0) => new THREE.MeshStandardMaterial({color: c, roughness: rough, metalness: metal});
@@ -383,7 +386,7 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
   const hd = pose.head ?? {};
   // proportions (m): pelvis 0.95, torso 0.48, neck 0.06, head r 0.13; arms 0.30 + 0.27; legs 0.44 + 0.44
   const arm = (side: 1 | -1, a: Pose['armL'] = {}) => (
-    <group position={[0.075 * side, -0.04, 0]} {...J(side === 1 ? 'shoulderL' : 'shoulderR', new THREE.Euler(-(a.fwd ?? 0) * D, (a.twist ?? 0) * D * side, (a.out ?? 12) * D * side, 'YXZ'))}>
+    <group position={[0.075 * side, -0.04 + (shoulderLift?.[side === 1 ? 0 : 1] ?? 0), 0]} {...J(side === 1 ? 'shoulderL' : 'shoulderR', new THREE.Euler(-(a.fwd ?? 0) * D, (a.twist ?? 0) * D * side, (a.out ?? 12) * D * side, 'YXZ'))}>
       <mesh material={m.limb}>
         <sphereGeometry args={[0.05, 16, 12]} />
       </mesh>

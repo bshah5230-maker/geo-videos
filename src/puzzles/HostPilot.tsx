@@ -38,7 +38,7 @@ export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World}> = 
   }, [cfg.at, lv, yaw0]);
   return (
     <group>
-      <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}}} />
+      <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} shoulderLift={ms.shoulderLift} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}}} />
       {lv && (
         <group position={cfg.at} rotation={[0, yaw0, 0]}>
           <group position={lv.at}>
