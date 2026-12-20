@@ -298,7 +298,7 @@ export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: numb
   for (let m = 1; m <= 25; m++) box(`rt${m}`, res.ruler, [cx + rx + (m % 5 ? 0.25 : 0.55), m, rz], [m % 5 ? 0.5 : 1.1, m % 5 ? 0.06 : 0.12, 0.02]);
   for (const {m, mat} of res.labels)
     n.push(
-      <mesh key={`rl${m}`} material={mat} position={[cx + rx + 2.2, m, rz + 0.02]}>
+      <mesh key={`rl${m}`} material={mat} position={[cx + rx + 2.2, m, rz + 0.02]} layers={1}>
         <planeGeometry args={[2.4, 1.2]} />
       </mesh>,
     );

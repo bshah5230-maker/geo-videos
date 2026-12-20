@@ -7,6 +7,7 @@ import {AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig, type
 import {ThreeCanvas} from '@remotion/three';
 import {useThree} from '@react-three/fiber';
 import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {HostPilot, type HostConfig} from '../puzzles/HostPilot';
 import {CinematicChamber, CineEnv, CineLights, type CineLook} from '../puzzles/CinematicChamber';
 import {Fx} from '../show/Show';
@@ -30,7 +31,8 @@ export type TimeMap = {vt: number; st: number; speed: number}[]; // from video t
 export type Card = {
   from: number;
   to: number;
-  kind: 'question' | 'chips' | 'count' | 'label' | 'winner' | 'why' | 'score' | 'next' | 'bracket' | 'tag';
+  kind: 'question' | 'chips' | 'count' | 'label' | 'winner' | 'why' | 'score' | 'next' | 'bracket' | 'tag' | 'stamp';
+  pos?: [number, number]; // tag: centre position in % of the frame
   text?: string;
   items?: {key: string; label: string; color: string}[];
   rows?: string[][]; // bracket rows: [left, right, winner?]
@@ -51,6 +53,9 @@ export type RaceProps = {
   shots: Shot[];
   cards: Card[];
   ruler?: {x: number; z: number};
+  scalePost?: V3;
+  hall?: {W: number; H: number; D: number; zBack: number};
+  exposure?: number;
   extras?: {kind: 'podium' | 'trophy'; pos: V3; s?: number; from?: number}[]; // ceremony set pieces
   placed?: {key: string; from: number; pos: V3}[]; // a racer shown at a fixed spot (e.g. on the podium) from video time `from`
 };
@@ -121,6 +126,7 @@ const Cam: React.FC<{c: {pos: THREE.Vector3; target: THREE.Vector3; fov: number}
   camera.near = 0.02;
   camera.far = 300;
   camera.lookAt(c.target);
+  camera.layers.enable(1);
   camera.updateProjectionMatrix();
   return null;
 };
@@ -142,7 +148,7 @@ const RacerModel: React.FC<{rc: Racer}> = ({rc}) => {
     const w = rc.w ?? r * 2;
     switch (rc.look) {
       case 'iron':
-        return <mesh castShadow><sphereGeometry args={[r, 48, 32]} /><meshStandardMaterial color="#4a5058" roughness={0.38} metalness={0.6} envMapIntensity={1.4} /></mesh>;
+        return <mesh castShadow><sphereGeometry args={[r, 48, 32]} /><meshStandardMaterial color="#2b2f35" roughness={0.5} metalness={0.3} envMapIntensity={0.5} userData={{env: true}} /></mesh>;
       case 'glass':
         return (
           <group>
@@ -190,7 +196,7 @@ const RacerModel: React.FC<{rc: Racer}> = ({rc}) => {
       case 'steelpipe':
         return (
           <group rotation={[Math.PI / 2, 0, 0]}>
-            <mesh castShadow><cylinderGeometry args={[r, r, w, 40, 1, true]} /><meshStandardMaterial color="#b9c3cc" roughness={0.3} metalness={0.9} side={THREE.FrontSide} /></mesh>
+            <mesh castShadow><cylinderGeometry args={[r, r, w, 40, 1, true]} /><meshStandardMaterial color="#c3ccd5" roughness={0.28} metalness={0.85} side={THREE.FrontSide} envMapIntensity={1.3} userData={{env: true}} /></mesh>
             <mesh><cylinderGeometry args={[r * 0.93, r * 0.93, w * 0.999, 40, 1, true]} /><meshStandardMaterial color="#3a4048" roughness={0.6} metalness={0.6} side={THREE.BackSide} /></mesh>
             {/* a painted stripe shows the roll */}
             <mesh position={[0, w * 0.3, 0]}><cylinderGeometry args={[r * 1.004, r * 1.004, w * 0.06, 40, 1, true]} /><meshStandardMaterial color="#ff8a3d" roughness={0.5} /></mesh>
@@ -207,12 +213,29 @@ const RacerModel: React.FC<{rc: Racer}> = ({rc}) => {
         );
       case 'ice':
       default: {
-        const s = r * 2;
+        const sz = r * 2;
+        const geo = new RoundedBoxGeometry(sz, sz, sz, 3, sz * 0.12);
+        const drops: [number, number, number, number][] = [[0.25, 0.5, 0.2, 0.05], [-0.3, 0.5, -0.15, 0.04], [0.5, 0.1, 0.32, 0.045], [0.5, -0.25, -0.2, 0.035], [-0.1, 0.5, 0.35, 0.03]];
         return (
-          <mesh castShadow>
-            <boxGeometry args={[s, s, s]} />
-            <meshPhysicalMaterial color="#d9f4ff" roughness={0.12} clearcoat={1} transparent opacity={0.72} emissive="#6fd3ff" emissiveIntensity={0.12} />
-          </mesh>
+          <group>
+            <mesh castShadow geometry={geo}>
+              <meshPhysicalMaterial color="#8fd0f0" roughness={0.14} transmission={0.4} thickness={sz} ior={1.31} attenuationColor="#3f9fd8" attenuationDistance={sz * 0.9} clearcoat={1} clearcoatRoughness={0.05} specularIntensity={1} envMapIntensity={1.2} emissive="#2a7fb0" emissiveIntensity={0.12} userData={{env: true}} />
+            </mesh>
+            {/* frost on the edges */}
+            <lineSegments>
+              <edgesGeometry args={[new THREE.BoxGeometry(sz * 0.985, sz * 0.985, sz * 0.985)]} />
+              <lineBasicMaterial color="#ffffff" transparent opacity={0.95} />
+            </lineSegments>
+            <mesh geometry={geo} scale={1.012}>
+              <meshStandardMaterial color="#f4fbff" roughness={0.9} transparent opacity={0.22} depthWrite={false} />
+            </mesh>
+            {drops.map(([x, y, z, d], i) => (
+              <mesh key={i} position={[x * sz, y * sz + d * sz * 0.4, z * sz]}>
+                <sphereGeometry args={[d * sz, 12, 10]} />
+                <meshPhysicalMaterial color="#ffffff" roughness={0.02} transmission={1} thickness={0.01} ior={1.33} clearcoat={1} envMapIntensity={2} userData={{env: true}} />
+              </mesh>
+            ))}
+          </group>
         );
       }
     }
@@ -220,10 +243,41 @@ const RacerModel: React.FC<{rc: Racer}> = ({rc}) => {
   return m;
 };
 
+const checkers: Record<string, THREE.Material> = {};
+const checkerMat = (c: string) => {
+  if (!checkers[c]) {
+    const t = tex(32, 256, (g) => {
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 16; j++) { g.fillStyle = (i + j) % 2 ? '#111418' : c; g.fillRect(i * 16, j * 16, 16, 16); }
+    });
+    t.magFilter = THREE.NearestFilter;
+    checkers[c] = new THREE.MeshBasicMaterial({map: t, toneMapped: false});
+  }
+  return checkers[c];
+};
+
+// a 2 m measuring post with a tick every 10 cm and "1 m" / "2 m" labels (labels hidden from the floor mirror)
+const ScalePost: React.FC<{at: V3}> = ({at}) => {
+  const lbl = useMemo(() => ['1 m', '2 m'].map((txt) => {
+    const t = tex(256, 128, (g) => { g.fillStyle = '#0b1320'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#ffffff'; g.font = 'bold 84px sans-serif'; g.textAlign = 'center'; g.fillText(txt, 128, 96); });
+    return new THREE.MeshBasicMaterial({map: t, toneMapped: false});
+  }), []);
+  return (
+    <group position={at}>
+      <mesh position={[0, 1, 0]} castShadow><boxGeometry args={[0.06, 2, 0.06]} /><meshStandardMaterial color="#f2f4f7" roughness={0.5} /></mesh>
+      {Array.from({length: 21}, (_, i) => (
+        <mesh key={i} position={[0.05, i * 0.1, 0]}><boxGeometry args={[i % 10 ? 0.05 : 0.12, 0.012, 0.065]} /><meshBasicMaterial color={i % 10 ? '#20262e' : '#e2475a'} toneMapped={false} /></mesh>
+      ))}
+      {lbl.map((m, i) => (
+        <mesh key={i} material={m} position={[0.2, (i + 1) * 1.0, 0.035]} layers={1}><planeGeometry args={[0.26, 0.13]} /></mesh>
+      ))}
+    </group>
+  );
+};
+
 // ---------------------------------------------------------------- the set: twin (or triple) metal lanes
 const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release: number; finishColor: string}> = ({ramp, vt, st, release, finishColor}) => {
   const {th, H, xEnd, boxX} = rampGeo(ramp);
-  const metal = ramp.metal ?? '#c7d0da';
+  const metal = ramp.metal ?? '#6f7a86';
   const lw = ramp.laneW;
   const gateOpen = Math.max(0, Math.min(1, (st - release) / 0.12));
   return (
@@ -237,7 +291,7 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
             <group position={[xEnd / 2, H / 2, 0]} rotation={[0, 0, -th]}>
               <mesh receiveShadow castShadow position={[0, -0.03, 0]}>
                 <boxGeometry args={[ramp.len, 0.06, lw]} />
-                <meshStandardMaterial color={metal} roughness={0.34} metalness={0.55} envMapIntensity={1.2} />
+                <meshStandardMaterial color={metal} roughness={0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
               </mesh>
               {[1, -1].map((s) => (
                 <mesh key={s} position={[0, 0.03, (s * (lw + 0.04)) / 2]} castShadow>
@@ -258,7 +312,7 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
             {/* flat run-out, same metal */}
             <mesh position={[(xEnd + boxX) / 2, -0.03, 0]} receiveShadow>
               <boxGeometry args={[boxX - xEnd, 0.06, lw]} />
-              <meshStandardMaterial color={metal} roughness={0.34} metalness={0.55} envMapIntensity={1.2} />
+              <meshStandardMaterial color={metal} roughness={0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
             </mesh>
             {[1, -1].map((s) => (
               <mesh key={s} position={[(xEnd + boxX) / 2, 0.03, (s * (lw + 0.04)) / 2]}>
@@ -269,16 +323,19 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
             {/* start gate: a flap that drops when the lever is pulled */}
             <group position={[(ramp.gate ?? 0.05) * Math.cos(th) + 0.015 * Math.sin(th), H - (ramp.gate ?? 0.05) * Math.sin(th), 0]} rotation={[0, 0, -th]}>
               <group position={[0, -gateOpen * 0.11, 0]} scale={[1, Math.max(0.001, 1 - gateOpen), 1]}>
-                <mesh position={[0.015, 0.05, 0]} castShadow>
-                  <boxGeometry args={[0.03, 0.1, lw * 0.96]} />
-                  <meshStandardMaterial color="#ffb02e" roughness={0.45} emissive="#ffb02e" emissiveIntensity={0.25} />
+                <mesh position={[0.015, 0.05, 0]}>
+                  <boxGeometry args={[0.02, 0.1, lw * 0.96]} />
+                  <meshPhysicalMaterial color="#e8f4ff" roughness={0.05} transparent opacity={0.08} depthWrite={false} />
+                </mesh>
+                <mesh position={[0.015, 0.1, 0]}>
+                  <boxGeometry args={[0.024, 0.012, lw * 0.96]} />
+                  <meshStandardMaterial color="#ffb02e" roughness={0.45} emissive="#ffb02e" emissiveIntensity={0.3} />
                 </mesh>
               </group>
             </group>
             {/* finish line */}
-            <mesh position={[xEnd + 0.03, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-              <planeGeometry args={[0.05, lw]} />
-              <meshBasicMaterial color={finishColor} toneMapped={false} />
+            <mesh position={[xEnd + 0.04, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} material={checkerMat(finishColor)}>
+              <planeGeometry args={[0.08, lw]} />
             </mesh>
             {/* padded catch box */}
             <group position={[boxX, 0, 0]}>
@@ -302,7 +359,10 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
 const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: number; tail?: number}> = ({rc, ramp, release, st, tail}) => {
   const geo = useMemo(() => {
     const pts: THREE.Vector3[] = [];
-    const t1 = st - (rc.r * 1.2) / Math.max(0.3, rc.a * Math.max(0.05, st - release));
+    // the head stops one radius behind the racer (by distance, so big and small racers both get a trail)
+    const tau = Math.max(0, st - release);
+    const gap = rc.r * (rc.look === 'tyre' ? 0.4 : 1.1);
+    const t1 = release + Math.sqrt(Math.max(0, tau * tau - (2 * gap) / rc.a));
     for (let t = tail ? Math.max(release, t1 - tail) : release; t <= t1; t += 1 / 120) pts.push(racerAt(rc, ramp, release, t).pos);
     const clean = pts.filter((p, k) => k === 0 || p.distanceTo(pts[k - 1]) > 1e-3);
     if (clean.length < 2) return null;
@@ -362,7 +422,7 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
             const n = Math.max(1, 3 - Math.floor((vt - c.from) / ((c.to - c.from) / 3)));
             const ph = ((vt - c.from) / ((c.to - c.from) / 3)) % 1;
             return (
-              <div key={i} style={{position: 'absolute', top: 272 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
+              <div key={i} style={{position: 'absolute', top: 36 * S, right: 46 * S, display: 'flex', justifyContent: 'center', opacity: o}}>
                 <div style={{width: 120 * S, height: 120 * S, borderRadius: 70 * S, border: `${8 * S}px solid #ffd23f`, background: 'rgba(6,12,24,0.85)', color: '#fff', fontSize: 84 * S, display: 'flex', alignItems: 'center', justifyContent: 'center', transform: `scale(${1.12 - 0.12 * Math.min(1, ph * 4)})`}}>{n}</div>
               </div>
             );
@@ -392,11 +452,21 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
             );
           case 'next':
             return (
-              <div key={i} style={{position: 'absolute', bottom: 60 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
+              <div key={i} style={{position: 'absolute', top: 60 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
                 <div style={{background: '#ffd23f', borderRadius: 22 * S, padding: `${10 * S}px ${34 * S}px`, fontSize: 58 * S, color: '#0b1320', transform: `scale(${0.85 + 0.15 * s})`}}>{c.text}</div>
               </div>
             );
+          case 'stamp':
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: c.at === 'top' ? 'flex-start' : 'center', paddingTop: c.at === 'top' ? 90 * S : 0, alignItems: 'center', opacity: o}}>
+                <div style={{border: `${10 * S}px solid #ff3d6e`, color: '#ff3d6e', fontSize: 150 * S, padding: `${4 * S}px ${40 * S}px`, borderRadius: 18 * S, transform: `rotate(-8deg) scale(${1.6 - 0.6 * Math.min(1, s)})`, background: 'rgba(255,255,255,0.86)', letterSpacing: 4 * S}}>{c.text}</div>
+              </AbsoluteFill>
+            );
           case 'tag':
+            if (c.pos)
+              return (
+                <div key={i} style={{position: 'absolute', left: `${c.pos[0]}%`, top: `${c.pos[1]}%`, transform: 'translate(-50%, -50%)', opacity: o, ...box, padding: `${6 * S}px ${22 * S}px`, fontSize: 44 * S, color: '#ffffff'}}>{c.text}</div>
+              );
             return (
               <div key={i} style={{position: 'absolute', bottom: 54 * S, left: 46 * S, opacity: o, ...box, padding: `${6 * S}px ${22 * S}px`, fontSize: 40 * S, color: '#ffffff'}}>{c.text}</div>
             );
@@ -458,6 +528,19 @@ const Extra: React.FC<{e: NonNullable<RaceProps['extras']>[number]; vt: number}>
   );
 };
 
+// the host's own neutral key light: his colours read the same whatever the round's mood colour is
+const HostKey: React.FC<{at: number[]}> = ({at}) => {
+  const target = useMemo(() => new THREE.Object3D(), []);
+  target.position.set(at[0], at[1] + 1.0, at[2]);
+  return (
+    <>
+      <primitive object={target} />
+      <spotLight color="#ffffff" position={[at[0] - 1.2, at[1] + 3.6, at[2] + 3.2]} angle={0.32} penumbra={0.7} intensity={2.6} decay={0} target={target} />
+      <spotLight color="#ffffff" position={[at[0] + 2.4, at[1] + 2.0, at[2] + 2.2]} angle={0.3} penumbra={0.8} intensity={1.0} decay={0} target={target} />
+    </>
+  );
+};
+
 // ---------------------------------------------------------------- composition
 export const RaceShow: React.FC<RaceProps> = (p) => {
   const frame = useCurrentFrame();
@@ -483,14 +566,25 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
   const {xEnd} = rampGeo(p.ramp);
   return (
     <AbsoluteFill style={{background: '#05080d'}}>
-      <ThreeCanvas width={p.w} height={p.h} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.0}}>
+      <ThreeCanvas width={p.w} height={p.h} shadows={{type: THREE.PCFSoftShadowMap}} gl={{antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: p.exposure ?? 1.0}}>
         <Cam c={c} />
         <CineEnv />
         <CineLights look={p.look} c={[xEnd / 2, 0, 0]} s={1.2} />
-        <hemisphereLight args={['#dfeef5', '#101418', 0.7]} />
-        <directionalLight position={[xEnd + 3, 6, 5]} intensity={2.2} color={p.look.key} castShadow shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-3} />
-        <directionalLight position={[-3, 4, 4]} intensity={0.9} color={p.look.rim} />
-        <CinematicChamber look={p.look} cx={xEnd / 2} zBack={-7} W={34} H={14} D={40} ruler={p.ruler} />
+        <hemisphereLight args={['#f4f7fb', '#56606c', 0.85]} />
+        <directionalLight position={[xEnd + 3, 6, 5]} intensity={2.0} color="#fffaf2" castShadow shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-3} />
+        <directionalLight position={[-3, 4, 4]} intensity={1.1} color={p.look.rim} />
+        {/* rim from behind the start gates: dark racers (iron) keep a bright edge */}
+        <directionalLight position={[-4, 3.5, -1.5]} intensity={1.6} color="#ffffff" />
+        <CinematicChamber look={p.look} cx={xEnd / 2} zBack={p.hall?.zBack ?? -7} W={p.hall?.W ?? 34} H={p.hall?.H ?? 14} D={p.hall?.D ?? 40} ruler={p.ruler} />
+        {p.scalePost && <ScalePost at={p.scalePost} />}
+        {/* a lit ceiling: upward shots never look into black */}
+        {p.hall && (
+          <mesh position={[xEnd / 2, p.hall.H - 0.1, p.hall.zBack + p.hall.D / 2]} rotation={[Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[p.hall.W, p.hall.D]} />
+            <meshStandardMaterial color={p.look.panel ?? p.look.concrete} roughness={0.9} emissive={p.look.panel ?? p.look.concrete} emissiveIntensity={0.35} side={THREE.DoubleSide} />
+          </mesh>
+        )}
+        {p.host && <HostKey at={p.host.at} />}
         <Lanes ramp={p.ramp} vt={vt} st={st} release={p.release} finishColor="#ffffff" />
         {p.racers.map((rc, i) => {
           const ln = p.ramp.lanes[rc.lane];
