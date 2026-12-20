@@ -75,15 +75,26 @@ if (stage === 'plan') {
   fs.writeFileSync(path.join(work, 'list.txt'), list.join('\n'));
   const video = path.join(work, 'video.mp4');
   run('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(work, 'list.txt'), '-c', 'copy', video]);
+  const measure = () => {
+    const loud = execFileSync('sh', ['-c', `ffmpeg -hide_banner -nostats -i "${out}" -vn -af ebur128=peak=true -f null - 2>&1 | sed -n '/Summary/,$p'`]).toString();
+    return [Number((loud.match(/Peak:\s+(-?[\d.]+)/) ?? [])[1]), Number((loud.match(/I:\s+(-?[\d.]+)/) ?? [])[1])];
+  };
+  let tp = NaN;
+  let lufs = NaN;
   if (M.audio) {
-    run('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-i', safe(M.audio), '-filter_complex', '[1:a]loudnorm=I=-14:TP=-2:LRA=11,alimiter=limit=0.7:level=false,aresample=48000[a]',
-      '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', out]);
-  } else fs.copyFileSync(video, out);
+    // true-peak limiting: oversample 4x around the limiter (the AAC encoder adds overshoot); lower the ceiling if needed
+    for (const lim of [0.6, 0.5, 0.42]) {
+      run('ffmpeg', ['-y', '-loglevel', 'error', '-i', video, '-i', safe(M.audio), '-filter_complex', `[1:a]loudnorm=I=-14:TP=-2:LRA=11,aresample=192000,alimiter=limit=${lim}:level=false,aresample=48000[a]`,
+        '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', '-shortest', out]);
+      [tp, lufs] = measure();
+      if (tp <= -1.2) break;
+    }
+  } else {
+    fs.copyFileSync(video, out);
+    [tp, lufs] = measure();
+  }
   // checks: length, frame rate, loudness, true peak
   const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=r_frame_rate,width,height,nb_frames', '-of', 'json', out]).toString());
-  const loud = execFileSync('sh', ['-c', `ffmpeg -hide_banner -nostats -i "${out}" -vn -af ebur128=peak=true -f null - 2>&1 | sed -n '/Summary/,$p'`]).toString();
-  const tp = Number((loud.match(/Peak:\s+(-?[\d.]+)/) ?? [])[1]);
-  const lufs = Number((loud.match(/I:\s+(-?[\d.]+)/) ?? [])[1]);
   const checks = {durationSec: Number(probe.format.duration), expectedSec: plan.durationSec, video: probe.streams.find((s) => s.width), truePeakDbfs: tp, integratedLufs: lufs, pass: !(tp > -1) && Math.abs(Number(probe.format.duration) - plan.durationSec) < 0.2};
   fs.writeFileSync(path.join(work, 'checks.json'), JSON.stringify(checks, null, 1));
   console.log(JSON.stringify(checks));
