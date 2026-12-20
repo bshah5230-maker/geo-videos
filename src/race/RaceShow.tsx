@@ -48,7 +48,7 @@ export type RaceProps = {
   seconds: number;
   fps?: number;
   look: CineLook;
-  ramp: {len: number; angle: number; laneW: number; runout: number; lanes: Lane[]; metal?: string; gateX: number; finishPlane?: boolean}; // gateX: the vertical start plate every racer rests against (fronts level); the finish is the vertical plane at the foot of the slope
+  ramp: {len: number; angle: number; laneW: number; runout: number; lanes: Lane[]; metal?: string; metalRough?: number; gateX: number; finishPlane?: boolean}; // gateX: the vertical start plate every racer rests against (fronts level); the finish is the vertical plane at the foot of the slope
   release: number; // sim time of the release
   racers: Racer[];
   time?: TimeMap;
@@ -61,7 +61,10 @@ export type RaceProps = {
   scalePost?: V3;
   hall?: {W: number; H: number; D: number; zBack: number};
   exposure?: number;
-  mirror?: boolean; // floor reflection on (default) or off (e.g. a floor-level camera that should show no racer reflections)
+  mirror?: boolean;
+  trailGlow?: number; // trail brightness; above 1 the trails bloom (thumbnails, hero shots)
+  rimBoost?: number;
+  keyScale?: number; // strength of the main directional (sun) light, default 1 (lower = less glare on the metal) // strength of the white rim light from behind the start gates (default 1) // floor reflection on (default) or off (e.g. a floor-level camera that should show no racer reflections)
   extras?: {kind: 'podium' | 'trophy'; pos: V3; s?: number; from?: number}[]; // ceremony set pieces
   placed?: {key: string; from: number; pos: V3}[]; // a racer shown at a fixed spot (e.g. on the podium) from video time `from`
   glow?: {key: string; from: number; to?: number; color?: string}[]; // a soft halo around a racer (e.g. the winner)
@@ -153,13 +156,41 @@ const tex = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) 
   t.anisotropy = 8;
   return t;
 };
+// cast iron: fine pitted surface + a few shallow dents (bump map, deterministic so every frame matches)
+let ironBump: THREE.CanvasTexture | null = null;
+const ironTex = () => {
+  if (ironBump) return ironBump;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ironBump = tex(512, 256, (g) => {
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, 512, 256);
+    for (let i = 0; i < 2600; i++) {
+      const v = 90 + rnd() * 80;
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(rnd() * 512, rnd() * 256, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = rnd() * 512, y = 40 + rnd() * 176, r = 10 + rnd() * 16;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, 'rgba(40,40,40,0.9)');
+      gr.addColorStop(1, 'rgba(128,128,128,0)');
+      g.fillStyle = gr;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+  });
+  ironBump.colorSpace = THREE.NoColorSpace;
+  return ironBump;
+};
 const RacerModel: React.FC<{rc: Racer}> = ({rc}) => {
   const m = useMemo(() => {
     const r = rc.r;
     const w = rc.w ?? r * 2;
     switch (rc.look) {
       case 'iron':
-        return <mesh castShadow><sphereGeometry args={[r, 48, 32]} /><meshStandardMaterial color="#2b2f35" roughness={0.5} metalness={0.3} envMapIntensity={0.5} userData={{env: true}} /></mesh>;
+        return <mesh castShadow><sphereGeometry args={[r, 64, 40]} /><meshStandardMaterial color="#1a1d22" roughness={0.38} metalness={0.7} bumpMap={ironTex()} bumpScale={0.6} envMapIntensity={0.9} userData={{env: true}} /></mesh>;
       case 'glass':
         return (
           <group>
@@ -310,7 +341,7 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
             <group position={[xEnd / 2, H / 2, 0]} rotation={[0, 0, -th]}>
               <mesh receiveShadow castShadow position={[0, -0.03, 0]}>
                 <boxGeometry args={[ramp.len, 0.06, lw]} />
-                <meshStandardMaterial color={metal} roughness={0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
+                <meshStandardMaterial color={metal} roughness={ramp.metalRough ?? 0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
               </mesh>
               {[1, -1].map((s) => (
                 <group key={s} position={[0, 0.03, (s * (lw + 0.04)) / 2]}>
@@ -400,7 +431,7 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
 };
 
 // ---------------------------------------------------------------- glowing trail (additive tube, head stops at the racer)
-const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: number; tail?: number}> = ({rc, ramp, release, st, tail}) => {
+const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: number; tail?: number; glow?: number}> = ({rc, ramp, release, st, tail, glow = 1}) => {
   const geos = useMemo(() => {
     const pts: THREE.Vector3[] = [];
     // the head stops one radius behind the racer (by distance, so big and small racers both get a trail)
@@ -421,6 +452,7 @@ const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: 
   const L = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
   const core = c.clone().multiplyScalar(Math.min(1.6, 0.82 / Math.max(0.05, L)));
   core.r = Math.min(1, core.r); core.g = Math.min(1, core.g); core.b = Math.min(1, core.b);
+  core.multiplyScalar(glow);
   return (
     <group>
       <mesh geometry={geo} renderOrder={2}>
@@ -780,10 +812,10 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
         <CineEnv />
         <CineLights look={p.look} c={[xEnd / 2, 0, 0]} s={1.2} />
         <hemisphereLight args={['#f4f7fb', '#56606c', 0.85]} />
-        <directionalLight position={[xEnd + 3, 6, 5]} intensity={2.0} color="#fffaf2" castShadow shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-3} />
+        <directionalLight position={[xEnd + 3, 6, 5]} intensity={2.0 * (p.keyScale ?? 1)} color="#fffaf2" castShadow shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-camera-left={-6} shadow-camera-right={6} shadow-camera-top={6} shadow-camera-bottom={-3} />
         <directionalLight position={[-3, 4, 4]} intensity={1.1} color={p.look.rim} />
         {/* rim from behind the start gates: dark racers (iron) keep a bright edge */}
-        <directionalLight position={[-4, 3.5, -1.5]} intensity={1.6} color="#ffffff" />
+        <directionalLight position={[-4, 3.5, -1.5]} intensity={1.6 * (p.rimBoost ?? 1)} color="#ffffff" />
         <CinematicChamber look={p.look} cx={xEnd / 2} zBack={p.hall?.zBack ?? -7} W={p.hall?.W ?? 34} H={p.hall?.H ?? 14} D={p.hall?.D ?? 40} ruler={p.ruler} mirror={p.mirror ?? true} />
         {p.scalePost && <ScalePost at={p.scalePost} />}
         {/* a lit ceiling: upward shots never look into black */}
@@ -816,7 +848,7 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
             </group>
           );
         })}
-        {trailWin && p.racers.map((rc) => <Trail key={rc.key} rc={rc} ramp={p.ramp} release={p.release} st={st} tail={trailWin.tail} />)}
+        {trailWin && p.racers.map((rc) => <Trail key={rc.key} rc={rc} ramp={p.ramp} release={p.release} st={st} tail={trailWin.tail} glow={p.trailGlow ?? 1} />)}
         {(p.extras ?? []).map((e, i) => <Extra key={i} e={e} vt={vt} />)}
         {p.host && <HostPilot cfg={p.host} vt={vt} world={world} hidden={(p.hostHide ?? []).some((w) => vt >= w.from && vt < w.to)} />}
         <Fx replay={false} bloom={0.6} threshold={1.0} vignette={0.3} replayVignette={0.4} hdr />

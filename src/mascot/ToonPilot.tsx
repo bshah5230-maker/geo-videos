@@ -291,7 +291,7 @@ export const ToonPilot: React.FC<{
             ))}
           {design.head?.goggles && (
             // aviator goggles pushed up on the forehead, strap round the helmet
-            <group position={[0, 0.262, 0.135]} rotation={[-1.05, 0, 0]}>
+            <group position={[0, 0.236, 0.118]} rotation={[-1.12, 0, 0]}>
               <mesh material={m.dark} rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -0.27]}>
                 <torusGeometry args={[HEAD_R * 0.9, 0.02, 10, 60]} />
               </mesh>
