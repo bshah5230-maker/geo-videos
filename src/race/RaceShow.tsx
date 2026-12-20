@@ -48,7 +48,7 @@ export type RaceProps = {
   seconds: number;
   fps?: number;
   look: CineLook;
-  ramp: {len: number; angle: number; laneW: number; runout: number; lanes: Lane[]; metal?: string; metalRough?: number; gateX: number; finishPlane?: boolean}; // gateX: the vertical start plate every racer rests against (fronts level); the finish is the vertical plane at the foot of the slope
+  ramp: {len: number; angle: number; laneW: number; runout: number; lanes: Lane[]; metal?: string; metalRough?: number; rails?: boolean; gateX: number; finishPlane?: boolean}; // gateX: the vertical start plate every racer rests against (fronts level); the finish is the vertical plane at the foot of the slope
   release: number; // sim time of the release
   racers: Racer[];
   time?: TimeMap;
@@ -343,7 +343,7 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
                 <boxGeometry args={[ramp.len, 0.06, lw]} />
                 <meshStandardMaterial color={metal} roughness={ramp.metalRough ?? 0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
               </mesh>
-              {[1, -1].map((s) => (
+              {(ramp.rails ?? true) && [1, -1].map((s) => (
                 <group key={s} position={[0, 0.03, (s * (lw + 0.04)) / 2]}>
                   <mesh>
                     <boxGeometry args={[ramp.len, 0.08, 0.02]} />
@@ -472,7 +472,8 @@ const lum = (hex: string) => {
 };
 const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({cards, vt, w, h}) => {
   const {fps} = useVideoConfig();
-  const S = h / 1080;
+  const S = Math.min(w, h) / 1080; // 16:9 and 9:16 alike: sized on the short side
+  const MW = w * 0.9; // text boxes wrap inside the frame (portrait Shorts)
   return (
     <AbsoluteFill style={{fontFamily: DISPLAY, pointerEvents: 'none'}}>
       {cards.map((c, i) => {
@@ -484,14 +485,14 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
           case 'question':
             return (
               <div key={i} style={{position: 'absolute', top: 46 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
-                <div style={{...box, padding: `${14 * S}px ${40 * S}px`, transform: `scale(${0.85 + 0.15 * s})`}}>
+                <div style={{...box, padding: `${14 * S}px ${40 * S}px`, transform: `scale(${0.85 + 0.15 * s})`, maxWidth: MW}}>
                   <div style={{fontSize: 76 * S, color: '#ffffff', lineHeight: 1.02, textAlign: 'center'}}>{c.text}</div>
                 </div>
               </div>
             );
           case 'chips':
             return (
-              <div key={i} style={{position: 'absolute', top: (c.at === 'bottom' ? 900 : 170) * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', gap: 22 * S, opacity: o}}>
+              <div key={i} style={{position: 'absolute', ...(c.at === 'bottom' ? {bottom: 150 * S} : {top: 170 * S}), left: 0, right: 0, display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 22 * S, opacity: o}}>
                 {(c.items ?? []).map((it, k) => {
                   const sk = spring({frame: Math.round((vt - c.from - k * 0.18) * fps), fps, config: {damping: 11, stiffness: 190}});
                   return (
@@ -519,7 +520,7 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
           case 'winner':
             return (
               <div key={i} style={{position: 'absolute', top: 60 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
-                <div style={{...box, padding: `${10 * S}px ${36 * S}px`, transform: `scale(${0.8 + 0.2 * s})`, display: 'flex', alignItems: 'center', gap: 18 * S}}>
+                <div style={{...box, padding: `${10 * S}px ${36 * S}px`, transform: `scale(${0.8 + 0.2 * s})`, display: 'flex', alignItems: 'center', gap: 18 * S, maxWidth: MW}}>
                   <div style={{width: 62 * S, height: 62 * S, borderRadius: 40 * S, background: '#22c55e', color: '#fff', fontSize: 46 * S, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>✓</div>
                   <div style={{fontSize: 78 * S, color: '#fff'}}>{c.text}</div>
                 </div>
@@ -528,7 +529,7 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
           case 'why':
             return (
               <div key={i} style={{position: 'absolute', top: 180 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
-                <div style={{background: '#fff', borderRadius: 22 * S, padding: `${10 * S}px ${32 * S}px`, fontSize: 52 * S, color: '#0b1320', transform: `scale(${0.85 + 0.15 * s})`}}>{c.text}</div>
+                <div style={{background: '#fff', borderRadius: 22 * S, padding: `${10 * S}px ${32 * S}px`, fontSize: 52 * S, color: '#0b1320', transform: `scale(${0.85 + 0.15 * s})`, maxWidth: MW, textAlign: 'center'}}>{c.text}</div>
               </div>
             );
           case 'score':
@@ -544,7 +545,7 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
           case 'next':
             return (
               <div key={i} style={{position: 'absolute', top: 60 * S, left: 0, right: 0, display: 'flex', justifyContent: 'center', opacity: o}}>
-                <div style={{background: '#ffd23f', borderRadius: 22 * S, padding: `${10 * S}px ${34 * S}px`, fontSize: 58 * S, color: '#0b1320', transform: `scale(${0.85 + 0.15 * s})`}}>{c.text}</div>
+                <div style={{background: '#ffd23f', borderRadius: 22 * S, padding: `${10 * S}px ${34 * S}px`, fontSize: 58 * S, color: '#0b1320', transform: `scale(${0.85 + 0.15 * s})`, maxWidth: MW, textAlign: 'center', boxShadow: `0 0 ${30 * S}px rgba(255,210,63,0.55)`}}>{c.text}</div>
               </div>
             );
           case 'diagram': {
