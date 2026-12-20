@@ -88,7 +88,7 @@ export const Root: React.FC = () => (
       fps={30}
       width={1920}
       height={1080}
-      defaultProps={{w: 1920, h: 1080, seconds: 1, look: {concrete: '#123c40', groove: '#041416', steel: '#1d3436', floor: '#0a2326', strip: '#ffb02e', beam: '#ffd08a', key: '#fff0dc', rim: '#ffb35c', haze: '#06191c'}, ramp: {len: 4, angle: 20, laneW: 0.6, runout: 1.2, lanes: [{z: -0.45}, {z: 0.45}]}, release: 0.2, racers: [], shots: [{t: 0, pos: [3, 1.5, 4], target: [2, 0.6, 0], fov: 40}], cards: []} as RaceProps}
+      defaultProps={{w: 1920, h: 1080, seconds: 1, look: {concrete: '#123c40', groove: '#041416', steel: '#1d3436', floor: '#0a2326', strip: '#ffb02e', beam: '#ffd08a', key: '#fff0dc', rim: '#ffb35c', haze: '#06191c'}, ramp: {len: 4, angle: 20, laneW: 0.6, runout: 1.2, lanes: [{z: -0.45}, {z: 0.45}], gateX: 0.32}, release: 0.2, racers: [], shots: [{t: 0, pos: [3, 1.5, 4], target: [2, 0.6, 0], fov: 40}], cards: []} as RaceProps}
     />
     {/* HostClip: short motion tests of the host rig (design + keys passed in as props) */}
     <Composition

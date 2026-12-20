@@ -31,7 +31,9 @@ export type TimeMap = {vt: number; st: number; speed: number}[]; // from video t
 export type Card = {
   from: number;
   to: number;
-  kind: 'question' | 'chips' | 'count' | 'label' | 'winner' | 'why' | 'score' | 'next' | 'bracket' | 'tag' | 'stamp';
+  kind: 'question' | 'chips' | 'count' | 'label' | 'winner' | 'why' | 'score' | 'next' | 'bracket' | 'tag' | 'stamp' | 'diagram';
+  shapes?: {label: string; mass: 'solid' | 'hollow' | 'slide'; color: string}[]; // diagram: where each racer's mass sits, spinning
+  sub?: string; // diagram: a real-world example line
   pos?: [number, number]; // tag: centre position in % of the frame
   text?: string;
   items?: {key: string; label: string; color: string}[];
@@ -44,7 +46,7 @@ export type RaceProps = {
   seconds: number;
   fps?: number;
   look: CineLook;
-  ramp: {len: number; angle: number; laneW: number; runout: number; lanes: Lane[]; metal?: string; gate?: number}; // gate: distance down the slope where every racer rests (fronts aligned)
+  ramp: {len: number; angle: number; laneW: number; runout: number; lanes: Lane[]; metal?: string; gateX: number; finishPlane?: boolean}; // gateX: the vertical start plate every racer rests against (fronts level); the finish is the vertical plane at the foot of the slope
   release: number; // sim time of the release
   racers: Racer[];
   time?: TimeMap;
@@ -58,6 +60,7 @@ export type RaceProps = {
   exposure?: number;
   extras?: {kind: 'podium' | 'trophy'; pos: V3; s?: number; from?: number}[]; // ceremony set pieces
   placed?: {key: string; from: number; pos: V3}[]; // a racer shown at a fixed spot (e.g. on the podium) from video time `from`
+  glow?: {key: string; from: number; to?: number; color?: string}[]; // a soft halo around a racer (e.g. the winner)
 };
 
 // ---------------------------------------------------------------- motion (pure functions of sim time)
@@ -65,14 +68,17 @@ export const rampGeo = (ramp: RaceProps['ramp']) => {
   const th = (ramp.angle * Math.PI) / 180;
   return {th, H: ramp.len * Math.sin(th), xEnd: ramp.len * Math.cos(th), boxX: ramp.len * Math.cos(th) + ramp.runout};
 };
+// horizontal distance from a racer's centre to its front-most point while it sits on the slope
+const frontOf = (rc: Racer, th: number) => (rc.look === 'ice' ? rc.r * (Math.cos(th) + Math.sin(th)) : rc.r);
 export const racerAt = (rc: Racer, ramp: RaceProps['ramp'], release: number, st: number) => {
   const {th, H, xEnd, boxX} = rampGeo(ramp);
   const tau = Math.max(0, st - release);
-  const tFront = Math.sqrt((2 * (ramp.len - (ramp.gate ?? rc.r))) / rc.a); // front edge crosses the finish line
   const lift = rc.r; // centre above the surface
-  // every racer rests against the same gate, so all FRONTS start level; the finish is the front crossing the line
-  const s0 = (ramp.gate ?? rc.r) - rc.r;
-  const tRampC = Math.sqrt((2 * (ramp.len - s0)) / rc.a); // centre's contact point reaches the foot of the slope
+  // rest: front-most point touching the vertical start plate at gateX
+  const s0 = (ramp.gateX - frontOf(rc, th) - Math.sin(th) * lift) / Math.cos(th);
+  // the front reaches the vertical finish plane (x = foot of the slope) after the same slope distance for every racer
+  const tFront = Math.sqrt((2 * ((xEnd - ramp.gateX) / Math.cos(th))) / rc.a);
+  const tRampC = Math.sqrt((2 * (ramp.len - s0)) / rc.a); // the centre's contact point reaches the foot of the slope
   let s: number;
   let pos: THREE.Vector3;
   let tilt = -th;
@@ -214,25 +220,33 @@ const RacerModel: React.FC<{rc: Racer}> = ({rc}) => {
       case 'ice':
       default: {
         const sz = r * 2;
-        const geo = new RoundedBoxGeometry(sz, sz, sz, 3, sz * 0.12);
-        const drops: [number, number, number, number][] = [[0.25, 0.5, 0.2, 0.05], [-0.3, 0.5, -0.15, 0.04], [0.5, 0.1, 0.32, 0.045], [0.5, -0.25, -0.2, 0.035], [-0.1, 0.5, 0.35, 0.03]];
+        const geo = new RoundedBoxGeometry(sz, sz * 0.95, sz, 4, sz * 0.2);
+        const bubbles: [number, number, number, number][] = [[0.12, 0.1, 0.05, 0.035], [-0.15, -0.05, 0.12, 0.025], [0.05, -0.18, -0.1, 0.03], [-0.08, 0.16, -0.14, 0.02], [0.18, -0.12, 0.16, 0.02], [-0.2, 0.02, -0.02, 0.028]];
+        const shine: [number, number, number, number, number][] = [[0.18, 0.476, 0.1, 0.16, 0.07], [-0.12, 0.476, -0.16, 0.09, 0.05], [0.501, 0.15, 0.2, 0.05, 0.12]];
         return (
           <group>
             <mesh castShadow geometry={geo}>
-              <meshPhysicalMaterial color="#8fd0f0" roughness={0.14} transmission={0.4} thickness={sz} ior={1.31} attenuationColor="#3f9fd8" attenuationDistance={sz * 0.9} clearcoat={1} clearcoatRoughness={0.05} specularIntensity={1} envMapIntensity={1.2} emissive="#2a7fb0" emissiveIntensity={0.12} userData={{env: true}} />
+              <meshPhysicalMaterial color="#9fdcff" roughness={0.08} transmission={0.6} thickness={sz} ior={1.31} attenuationColor="#4fb0ea" attenuationDistance={sz * 1.1} clearcoat={1} clearcoatRoughness={0.04} specularIntensity={1} envMapIntensity={1.4} emissive="#3a9ad6" emissiveIntensity={0.1} userData={{env: true}} />
             </mesh>
-            {/* frost on the edges */}
-            <lineSegments>
-              <edgesGeometry args={[new THREE.BoxGeometry(sz * 0.985, sz * 0.985, sz * 0.985)]} />
-              <lineBasicMaterial color="#ffffff" transparent opacity={0.95} />
-            </lineSegments>
-            <mesh geometry={geo} scale={1.012}>
-              <meshStandardMaterial color="#f4fbff" roughness={0.9} transparent opacity={0.22} depthWrite={false} />
+            <mesh geometry={geo} scale={1.01}>
+              <meshStandardMaterial color="#f4fbff" roughness={0.9} transparent opacity={0.12} depthWrite={false} />
             </mesh>
-            {drops.map(([x, y, z, d], i) => (
-              <mesh key={i} position={[x * sz, y * sz + d * sz * 0.4, z * sz]}>
-                <sphereGeometry args={[d * sz, 12, 10]} />
-                <meshPhysicalMaterial color="#ffffff" roughness={0.02} transmission={1} thickness={0.01} ior={1.33} clearcoat={1} envMapIntensity={2} userData={{env: true}} />
+            {bubbles.map(([x, y, z, d], i) => (
+              <mesh key={`b${i}`} position={[x * sz, y * sz, z * sz]}>
+                <sphereGeometry args={[d * sz, 10, 8]} />
+                <meshBasicMaterial color="#ffffff" transparent opacity={0.55} toneMapped={false} />
+              </mesh>
+            ))}
+            {/* a hairline crack inside */}
+            <mesh position={[0.02 * sz, 0, 0.04 * sz]} rotation={[0.5, 0.8, 0.3]}>
+              <planeGeometry args={[sz * 0.55, sz * 0.05]} />
+              <meshBasicMaterial color="#ffffff" transparent opacity={0.45} side={THREE.DoubleSide} toneMapped={false} depthWrite={false} />
+            </mesh>
+            {/* clear shiny highlights (melt-water sheen) */}
+            {shine.map(([x, y, z, w, h], i) => (
+              <mesh key={`s${i}`} position={[x * sz, y * sz, z * sz]} rotation={i < 2 ? [-Math.PI / 2, 0, 0] : [0, Math.PI / 2, 0]} scale={[w * sz, h * sz, 1]}>
+                <circleGeometry args={[0.5, 20]} />
+                <meshBasicMaterial color="#ffffff" transparent opacity={0.8} toneMapped={false} depthWrite={false} />
               </mesh>
             ))}
           </group>
@@ -294,10 +308,16 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
                 <meshStandardMaterial color={metal} roughness={0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
               </mesh>
               {[1, -1].map((s) => (
-                <mesh key={s} position={[0, 0.03, (s * (lw + 0.04)) / 2]} castShadow>
-                  <boxGeometry args={[ramp.len, 0.08, 0.04]} />
-                  <meshStandardMaterial color="#2a3340" roughness={0.5} metalness={0.6} />
-                </mesh>
+                <group key={s} position={[0, 0.03, (s * (lw + 0.04)) / 2]}>
+                  <mesh>
+                    <boxGeometry args={[ramp.len, 0.08, 0.02]} />
+                    <meshPhysicalMaterial color="#dff1ff" roughness={0.05} transparent opacity={0.07} depthWrite={false} />
+                  </mesh>
+                  <mesh position={[0, 0.041, 0]}>
+                    <boxGeometry args={[ramp.len, 0.006, 0.022]} />
+                    <meshStandardMaterial color="#2a3340" roughness={0.5} metalness={0.6} />
+                  </mesh>
+                </group>
               ))}
             </group>
             {/* support frame */}
@@ -315,28 +335,47 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
               <meshStandardMaterial color={metal} roughness={0.5} metalness={0.45} envMapIntensity={0.35} userData={{env: true}} />
             </mesh>
             {[1, -1].map((s) => (
-              <mesh key={s} position={[(xEnd + boxX) / 2, 0.03, (s * (lw + 0.04)) / 2]}>
-                <boxGeometry args={[boxX - xEnd, 0.08, 0.04]} />
-                <meshStandardMaterial color="#2a3340" roughness={0.5} metalness={0.6} />
-              </mesh>
+              <group key={s} position={[(xEnd + boxX) / 2, 0.03, (s * (lw + 0.04)) / 2]}>
+                <mesh>
+                  <boxGeometry args={[boxX - xEnd, 0.08, 0.02]} />
+                  <meshPhysicalMaterial color="#dff1ff" roughness={0.05} transparent opacity={0.07} depthWrite={false} />
+                </mesh>
+                <mesh position={[0, 0.041, 0]}>
+                  <boxGeometry args={[boxX - xEnd, 0.006, 0.022]} />
+                  <meshStandardMaterial color="#2a3340" roughness={0.5} metalness={0.6} />
+                </mesh>
+              </group>
             ))}
-            {/* start gate: a flap that drops when the lever is pulled */}
-            <group position={[(ramp.gate ?? 0.05) * Math.cos(th) + 0.015 * Math.sin(th), H - (ramp.gate ?? 0.05) * Math.sin(th), 0]} rotation={[0, 0, -th]}>
-              <group position={[0, -gateOpen * 0.11, 0]} scale={[1, Math.max(0.001, 1 - gateOpen), 1]}>
-                <mesh position={[0.015, 0.05, 0]}>
-                  <boxGeometry args={[0.02, 0.1, lw * 0.96]} />
+            {/* start gate: a vertical clear plate that drops into the deck when the lever is pulled */}
+            <group position={[ramp.gateX + 0.012, H - ramp.gateX * Math.tan(th), 0]}>
+              <group position={[0, -gateOpen * 0.14, 0]} scale={[1, Math.max(0.001, 1 - gateOpen), 1]}>
+                <mesh position={[0, 0.06, 0]}>
+                  <boxGeometry args={[0.02, 0.14, lw * 0.96]} />
                   <meshPhysicalMaterial color="#e8f4ff" roughness={0.05} transparent opacity={0.08} depthWrite={false} />
                 </mesh>
-                <mesh position={[0.015, 0.1, 0]}>
+                <mesh position={[0, 0.13, 0]}>
                   <boxGeometry args={[0.024, 0.012, lw * 0.96]} />
                   <meshStandardMaterial color="#ffb02e" roughness={0.45} emissive="#ffb02e" emissiveIntensity={0.3} />
                 </mesh>
               </group>
             </group>
             {/* finish line */}
-            <mesh position={[xEnd + 0.04, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} material={checkerMat(finishColor)}>
-              <planeGeometry args={[0.08, lw]} />
+            <mesh position={[xEnd + 0.03, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]} material={checkerMat(finishColor)}>
+              <planeGeometry args={[0.06, lw]} />
             </mesh>
+            {ramp.finishPlane && i === 0 && (
+              // photo-finish post behind the far lane, exactly on the finish plane: seen from a camera on that plane it is one vertical line
+              <mesh position={[xEnd, 0.3, ln.z - lw / 2 - 0.16]}>
+                <boxGeometry args={[0.004, 0.6, 0.02]} />
+                <meshBasicMaterial color="#ff2d55" toneMapped={false} />
+              </mesh>
+            )}
+            {ramp.finishPlane && (
+              <mesh position={[xEnd, 0.2, 0]} rotation={[0, Math.PI / 2, 0]}>
+                <planeGeometry args={[lw + 0.1, 0.4]} />
+                <meshBasicMaterial color="#ff3d6e" transparent opacity={0.28} toneMapped={false} side={THREE.DoubleSide} depthWrite={false} />
+              </mesh>
+            )}
             {/* padded catch box */}
             <group position={[boxX, 0, 0]}>
               <mesh position={[0.12, 0.17, 0]} castShadow receiveShadow>
@@ -361,7 +400,7 @@ const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: 
     const pts: THREE.Vector3[] = [];
     // the head stops one radius behind the racer (by distance, so big and small racers both get a trail)
     const tau = Math.max(0, st - release);
-    const gap = rc.r * (rc.look === 'tyre' ? 0.4 : 1.1);
+    const gap = rc.r; // same rule for every racer: the path trail of its centre, ending at its back edge
     const t1 = release + Math.sqrt(Math.max(0, tau * tau - (2 * gap) / rc.a));
     for (let t = tail ? Math.max(release, t1 - tail) : release; t <= t1; t += 1 / 120) pts.push(racerAt(rc, ramp, release, t).pos);
     const clean = pts.filter((p, k) => k === 0 || p.distanceTo(pts[k - 1]) > 1e-3);
@@ -448,7 +487,13 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
             );
           case 'score':
             return (
-              <div key={i} style={{position: 'absolute', top: 40 * S, right: 46 * S, opacity: o, ...box, padding: `${6 * S}px ${22 * S}px`, fontSize: 44 * S, color: '#ffd23f'}}>{c.text}</div>
+              c.at === 'bottom' ? (
+                <div key={i} style={{position: 'absolute', bottom: 34 * S, left: 46 * S, opacity: o}}>
+                  <div style={{...box, padding: `${6 * S}px ${22 * S}px`, fontSize: 44 * S, color: '#ffd23f'}}>{c.text}</div>
+                </div>
+              ) : (
+                <div key={i} style={{position: 'absolute', top: 40 * S, right: 46 * S, opacity: o, ...box, padding: `${6 * S}px ${22 * S}px`, fontSize: 44 * S, color: '#ffd23f'}}>{c.text}</div>
+              )
             );
           case 'next':
             return (
@@ -456,6 +501,44 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
                 <div style={{background: '#ffd23f', borderRadius: 22 * S, padding: `${10 * S}px ${34 * S}px`, fontSize: 58 * S, color: '#0b1320', transform: `scale(${0.85 + 0.15 * s})`}}>{c.text}</div>
               </div>
             );
+          case 'diagram': {
+            // where the mass sits decides how much of the energy goes into spinning instead of speed
+            const ang = (vt - c.from) * 2.4;
+            const shapes = c.shapes ?? [];
+            const R0 = 120 * S;
+            return (
+              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o, background: 'rgba(4,10,20,0.55)'}}>
+                <div style={{...box, padding: `${26 * S}px ${46 * S}px`, transform: `scale(${0.9 + 0.1 * s})`}}>
+                  <div style={{fontSize: 58 * S, color: '#ffffff', textAlign: 'center', marginBottom: 18 * S}}>{c.text}</div>
+                  <div style={{display: 'flex', gap: 80 * S, justifyContent: 'center'}}>
+                    {shapes.map((sh, k) => {
+                      const spin = sh.mass === 'slide' ? 0 : ang * (sh.mass === 'hollow' ? 0.7 : 1);
+                      return (
+                        <div key={k} style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 * S}}>
+                          <svg width={R0 * 2 + 20} height={R0 * 2 + 20} viewBox={`${-R0 - 10} ${-R0 - 10} ${R0 * 2 + 20} ${R0 * 2 + 20}`}>
+                            {sh.mass === 'slide' ? (
+                              <rect x={-R0 * 0.7} y={-R0 * 0.7} width={R0 * 1.4} height={R0 * 1.4} rx={R0 * 0.18} fill={sh.color} opacity={0.9} />
+                            ) : (
+                              <g transform={`rotate(${(spin * 180) / Math.PI})`}>
+                                {sh.mass === 'solid' ? <circle r={R0} fill={sh.color} /> : <circle r={R0 * 0.86} fill="none" stroke={sh.color} strokeWidth={R0 * 0.28} />}
+                                {/* mass dots: spread through the ball, or all at the rim */}
+                                {(sh.mass === 'solid' ? [[0.25, 0], [0.55, 1.5], [0.4, 3.4], [0.7, 4.6], [0.15, 2.4]] : [[0.86, 0], [0.86, 1.26], [0.86, 2.51], [0.86, 3.77], [0.86, 5.03]]).map(([rr, a], j) => (
+                                  <circle key={j} cx={Math.cos(a) * rr * R0} cy={Math.sin(a) * rr * R0} r={R0 * 0.09} fill="#0b1320" />
+                                ))}
+                              </g>
+                            )}
+                            {sh.mass !== 'slide' && <path d={`M ${R0 * 1.02} ${-R0 * 0.3} A ${R0 * 1.06} ${R0 * 1.06} 0 0 1 ${R0 * 0.3} ${R0 * 1.02}`} fill="none" stroke="#ffffff" strokeWidth={6 * S} />}
+                          </svg>
+                          <div style={{fontSize: 46 * S, color: sh.color}}>{sh.label}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {c.sub && <div style={{fontSize: 44 * S, color: '#ffd23f', textAlign: 'center', marginTop: 14 * S}}>{c.sub}</div>}
+                </div>
+              </AbsoluteFill>
+            );
+          }
           case 'stamp':
             return (
               <AbsoluteFill key={i} style={{justifyContent: c.at === 'top' ? 'flex-start' : 'center', paddingTop: c.at === 'top' ? 90 * S : 0, alignItems: 'center', opacity: o}}>
@@ -476,6 +559,7 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
               <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o, background: 'rgba(4,8,16,0.55)'}}>
                 <div style={{...box, padding: `${24 * S}px ${40 * S}px`, transform: `scale(${0.9 + 0.1 * s})`, minWidth: 900 * S}}>
                   <div style={{fontSize: 64 * S, color: '#ffd23f', textAlign: 'center', marginBottom: 14 * S}}>{c.text}</div>
+                  {c.sub && <div style={{fontSize: 44 * S, color: '#ff8fb0', textAlign: 'center', marginBottom: 10 * S}}>{c.sub}</div>}
                   {rows.map((r, k) => (
                     <div key={k} style={{display: 'flex', justifyContent: 'space-between', gap: 24 * S, fontSize: 46 * S, color: '#fff', padding: `${6 * S}px 0`, borderTop: k ? '2px solid rgba(255,255,255,0.12)' : undefined}}>
                       <span style={{color: r[2] === r[0] ? '#7dffb0' : r[2] ? 'rgba(255,255,255,0.45)' : '#fff'}}>{r[0]}</span>
@@ -528,6 +612,25 @@ const Extra: React.FC<{e: NonNullable<RaceProps['extras']>[number]; vt: number}>
   );
 };
 
+// a soft additive halo on the ground around a racer
+const haloTex = (() => {
+  let t: THREE.Texture | null = null;
+  return () => (t ??= tex(128, 128, (g) => {
+    const gr = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.45)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 128, 128);
+  }));
+})();
+const Halo: React.FC<{at: THREE.Vector3; r: number; color: string; k: number}> = ({at, r, color, k}) => (
+  <mesh position={[at.x, at.y - r + 0.004, at.z]} rotation={[-Math.PI / 2, 0, 0]} scale={(r * 5 + 0.08) * (0.7 + 0.3 * k)}>
+    <planeGeometry args={[1, 1]} />
+    <meshBasicMaterial map={haloTex()} color={new THREE.Color(color).multiplyScalar(1.6)} transparent opacity={0.85 * k} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+  </mesh>
+);
+
 // the host's own neutral key light: his colours read the same whatever the round's mood colour is
 const HostKey: React.FC<{at: number[]}> = ({at}) => {
   const target = useMemo(() => new THREE.Object3D(), []);
@@ -548,10 +651,10 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
   const vt = frame / fps;
   const st = simTime(p.time, vt);
   const followP = (k: string, t: number): [number, number] => {
-    const rc = p.racers.find((r) => r.key === k);
-    if (!rc) return [0, 0];
-    const q = racerAt(rc, p.ramp, p.release, simTime(p.time, t)).pos;
-    return [q.x, q.y];
+    const ks = k.split('+');
+    const ps = ks.map((kk) => p.racers.find((r) => r.key === kk)).filter(Boolean).map((rc) => racerAt(rc!, p.ramp, p.release, simTime(p.time, t)).pos);
+    if (!ps.length) return [0, 0];
+    return [ps.reduce((a, q) => a + q.x, 0) / ps.length, ps.reduce((a, q) => a + q.y, 0) / ps.length]; // one key, or the midpoint of several ("A+B")
   };
   const c = camAt(p.shots, vt, followP);
   const states = p.racers.map((rc) => racerAt(rc, p.ramp, p.release, st));
@@ -597,9 +700,13 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
                 <RacerModel rc={rc} />
               </group>
             );
+          const gl = (p.glow ?? []).find((g) => g.key === rc.key && vt >= g.from && vt <= (g.to ?? 1e9));
           return (
-            <group key={rc.key} position={s.pos} rotation={[0, 0, s.tilt + s.roll]}>
+            <group key={rc.key}>
+              {gl && <Halo at={s.pos} r={rc.r} color={gl.color ?? '#ffe27a'} k={Math.min(1, (vt - gl.from) / 0.3)} />}
+            <group position={s.pos} rotation={[0, 0, s.tilt + s.roll]}>
               <RacerModel rc={rc} />
+            </group>
             </group>
           );
         })}
