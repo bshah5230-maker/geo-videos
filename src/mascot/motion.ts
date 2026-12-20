@@ -303,6 +303,7 @@ const lookTarget = (cfg: MotionConfig, world: World, t: number): THREE.Vector3 |
   }
   if (tg === 'lever') return leverGrip(cfg, gesture(cfg, t).lever);
   if (tg === 'ball') return world.objAt?.('A', t) ?? null;
+  if (typeof tg === 'string') return world.objAt?.(tg, t) ?? null; // any object by its key
   return null;
 };
 
