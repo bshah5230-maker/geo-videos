@@ -106,7 +106,7 @@ export const ToonPilot: React.FC<{
     ag.roundRect(70, 40, FACE_W - 140, FACE_H - 70, 210);
     ag.fill();
     const at = new THREE.CanvasTexture(ac);
-    const mat = new THREE.MeshPhysicalMaterial({color: design.visor, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: 1.25, alphaMap: at, transparent: true, alphaTest: 0.5});
+    const mat = new THREE.MeshPhysicalMaterial({color: design.visor, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: design.faceGlow ?? 1.25, alphaMap: at, transparent: true, alphaTest: 0.5});
     // the rim: same outline, slightly larger, in the accent colour
     const rc = document.createElement('canvas');
     rc.width = FACE_W;
@@ -120,7 +120,7 @@ export const ToonPilot: React.FC<{
     rg.fill();
     const rim = new THREE.MeshStandardMaterial({color: design.accentDark, roughness: 0.4, alphaMap: new THREE.CanvasTexture(rc), transparent: true, alphaTest: 0.5});
     return {c, t, mat, rim};
-  }, [design.visor]);
+  }, [design.visor, design.faceGlow]);
   {
     const g = fc.c.getContext('2d')!;
     g.fillStyle = '#000';

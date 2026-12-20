@@ -80,7 +80,7 @@ export const drawFace = (g: CanvasRenderingContext2D, f: FaceParams, opt: {ink: 
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.shadowColor = ink;
-  g.shadowBlur = 18;
+  g.shadowBlur = 26;
   const EY = 270;
   const EX = [360, 664];
   const rx = 86;
@@ -90,7 +90,7 @@ export const drawFace = (g: CanvasRenderingContext2D, f: FaceParams, opt: {ink: 
     const lid = i === 0 ? f.lidL : f.lidR;
     if (f.eye === 'happy' || blink > 0.85) {
       g.strokeStyle = ink;
-      g.lineWidth = 22;
+      g.lineWidth = 28;
       g.beginPath();
       if (f.eye === 'happy') g.arc(x, EY + 30, 60, 1.12 * Math.PI, 1.88 * Math.PI);
       else {

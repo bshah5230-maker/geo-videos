@@ -15,6 +15,7 @@ export type PilotDesign = {
   visor: string; // visor glass
   eyes: string; // eye glow
   badge: string; // badge text, e.g. "01"
+  faceGlow?: number; // brightness of the visor face lines (cartoon rig, default 1.25)
   // optional head styling for the cartoon rig
   head?: {
     scale?: [number, number, number]; // helmet shape (e.g. taller egg, wider bean)
