@@ -266,19 +266,79 @@ export const ToonPilot: React.FC<{
       })}
       {/* head: helmet, stripe, ear pods, visor-face */}
       <group {...dec(headM)}>
-        <group position={[0, HEAD_R + 0.02, 0]}>
+        <group position={[0, HEAD_R + 0.02, 0]} scale={design.head?.scale ?? [1, 1, 1]}>
           <mesh material={m.helmet} castShadow>
             <sphereGeometry args={[HEAD_R, 48, 36]} />
           </mesh>
-          {/* stripe: an even band along the centre line, from low at the back over the top to just above the visor */}
-          <mesh material={m.accent} rotation={[0, 0, Math.PI / 2]}>
-            <sphereGeometry args={[HEAD_R + 0.004, 48, 4, 2.3, 2.75, Math.PI / 2 - 0.13, 0.26]} />
-          </mesh>
-          {[1, -1].map((s) => (
-            <mesh key={s} material={m.accent} position={[s * (HEAD_R - 0.01), -0.02, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <cylinderGeometry args={[0.085, 0.085, 0.07, 24]} />
+          {design.head?.stripe !== false && (
+            // stripe: an even band along the centre line, from low at the back over the top to just above the visor
+            <mesh material={m.accent} rotation={[0, 0, Math.PI / 2]}>
+              <sphereGeometry args={[HEAD_R + 0.004, 48, 4, 2.3, 2.75, Math.PI / 2 - 0.13, 0.26]} />
             </mesh>
-          ))}
+          )}
+          {(design.head?.pods ?? 'round') === 'round' &&
+            [1, -1].map((s) => (
+              <mesh key={s} material={m.accent} position={[s * (HEAD_R - 0.01), -0.02, 0]} rotation={[0, 0, Math.PI / 2]}>
+                <cylinderGeometry args={[0.085, 0.085, 0.07, 24]} />
+              </mesh>
+            ))}
+          {design.head?.pods === 'wing' &&
+            [1, -1].map((s) => (
+              // swept-back ear wings
+              <mesh key={s} material={m.accent} position={[s * (HEAD_R - 0.005), 0.0, -0.06]} rotation={[0.5, 0, s * 0.25]} scale={[0.35, 1, 1.9]}>
+                <sphereGeometry args={[0.08, 20, 14]} />
+              </mesh>
+            ))}
+          {design.head?.goggles && (
+            // aviator goggles pushed up on the forehead, strap round the helmet
+            <group position={[0, 0.262, 0.135]} rotation={[-1.05, 0, 0]}>
+              <mesh material={m.dark} rotation={[Math.PI / 2, 0, 0]} position={[0, 0, -0.27]}>
+                <torusGeometry args={[HEAD_R * 0.9, 0.02, 10, 60]} />
+              </mesh>
+              {[1, -1].map((s) => (
+                <group key={s} position={[s * 0.095, 0, 0.02]} rotation={[0, s * 0.28, 0]}>
+                  <mesh material={m.strap}>
+                    <torusGeometry args={[0.075, 0.022, 12, 32]} />
+                  </mesh>
+                  <mesh position={[0, 0, 0.004]}>
+                    <circleGeometry args={[0.068, 32]} />
+                    <meshPhysicalMaterial color={design.head!.goggles} roughness={0.08} clearcoat={1} emissive={design.head!.goggles} emissiveIntensity={0.25} />
+                  </mesh>
+                </group>
+              ))}
+              <mesh material={m.strap} position={[0, 0, 0.01]}>
+                <boxGeometry args={[0.06, 0.03, 0.03]} />
+              </mesh>
+            </group>
+          )}
+          {design.head?.fin && (
+            <mesh material={m.accent} position={[0, HEAD_R - 0.02, -0.08]} rotation={[0, Math.PI / 2, 0]}>
+              <extrudeGeometry
+                args={[
+                  (() => {
+                    const sh = new THREE.Shape();
+                    sh.moveTo(-0.16, 0);
+                    sh.quadraticCurveTo(-0.02, 0.06, 0.12, 0.17);
+                    sh.quadraticCurveTo(0.2, 0.1, 0.2, 0);
+                    sh.lineTo(-0.16, 0);
+                    return sh;
+                  })(),
+                  {depth: 0.03, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 3},
+                ]}
+              />
+            </mesh>
+          )}
+          {design.head?.antenna && (
+            <group position={[0.12, HEAD_R - 0.04, -0.05]} rotation={[-0.25, 0, -0.35]}>
+              <mesh material={m.strap} position={[0, 0.09, 0]}>
+                <cylinderGeometry args={[0.009, 0.012, 0.18, 10]} />
+              </mesh>
+              <mesh position={[0, 0.19, 0]}>
+                <sphereGeometry args={[0.03, 16, 12]} />
+                <meshStandardMaterial color={design.head!.antenna} emissive={design.head!.antenna} emissiveIntensity={1.6} />
+              </mesh>
+            </group>
+          )}
           <mesh material={fc.rim}>
             <sphereGeometry args={[HEAD_R + 0.003, 64, 40, Math.PI / 2 - 1.12, 2.24, 0.78, 1.42]} />
           </mesh>

@@ -15,6 +15,15 @@ export type PilotDesign = {
   visor: string; // visor glass
   eyes: string; // eye glow
   badge: string; // badge text, e.g. "01"
+  // optional head styling for the cartoon rig
+  head?: {
+    scale?: [number, number, number]; // helmet shape (e.g. taller egg, wider bean)
+    stripe?: boolean; // centre stripe (default on)
+    goggles?: string; // lens colour: aviator goggles pushed up on the helmet
+    fin?: boolean; // swept crest on top
+    antenna?: string; // glow colour: small antenna with a light
+    pods?: 'round' | 'none' | 'wing'; // ear pods
+  };
 };
 
 // Optional full-quaternion joint overrides (an animation layer drives these; joints not given fall back to the Pose angles)
