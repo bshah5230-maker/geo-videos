@@ -15,7 +15,7 @@ export type HostConfig = MotionConfig & {
 
 export const hostHead = (cfg: HostConfig): THREE.Vector3 => new THREE.Vector3(cfg.at[0], cfg.at[1] + 1.6, cfg.at[2]);
 
-export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World}> = ({cfg, vt, world}) => {
+export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World; hidden?: boolean}> = ({cfg, vt, world, hidden}) => {
   const ms = motionAt(cfg, world, vt);
   const lv = cfg.lever;
   const m = useMemo(
@@ -39,7 +39,7 @@ export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World}> = 
   }, [cfg.at, lv, yaw0]);
   return (
     <group>
-      {cfg.model === 'toon' ? (
+      {hidden ? null : cfg.model === 'toon' ? (
         <ToonPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} face={{a: ms.live.a, b: ms.live.b, u: ms.live.u, look: ms.live.look, blink: ms.live.blink, t: vt}} hands={ms.hands as {L: HandShape; R: HandShape}} squash={ms.squash} shoulderLift={ms.shoulderLift} />
       ) : (
       <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} shoulderLift={ms.shoulderLift} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}}} />

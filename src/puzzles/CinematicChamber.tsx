@@ -147,7 +147,7 @@ const textTex = (txt: string, fg = '#f4f7ff') => {
 
 // Full-scale industrial test hall, in real metres. Scale cues: a normal 2.1 m door, stairs up to a catwalk
 // with a 1.1 m railing, hazard stripes, and a height ruler marked every metre (labels every 5 m).
-export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: number; W?: number; H?: number; D?: number; ruler?: {x: number; z: number}}> = ({look, cx, zBack, W = 46, H = 26, D = 64, ruler}) => {
+export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: number; W?: number; H?: number; D?: number; ruler?: {x: number; z: number}; mirror?: boolean}> = ({look, cx, zBack, W = 46, H = 26, D = 64, ruler, mirror = true}) => {
   const size = useThree((s) => s.size);
   const res = useMemo(() => {
     const std = (c: string, rough = 0.8, metal = 0) => new THREE.MeshStandardMaterial({color: c, roughness: rough, metalness: metal, envMapIntensity: 0.06});
@@ -316,7 +316,14 @@ export const CinematicChamber: React.FC<{look: CineLook; cx: number; zBack: numb
     );
   return (
     <group>
-      <primitive object={res.mirror} rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.004, zMid]} />
+      {mirror ? (
+        <primitive object={res.mirror} rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.004, zMid]} />
+      ) : (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.004, zMid]} receiveShadow>
+          <planeGeometry args={[W, D]} />
+          <meshStandardMaterial color={look.floor} roughness={0.6} />
+        </mesh>
+      )}
       <mesh material={res.floor} rotation={[-Math.PI / 2, 0, 0]} position={[cx, -0.001, zMid]} receiveShadow>
         <planeGeometry args={[W, D]} />
       </mesh>

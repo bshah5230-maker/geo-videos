@@ -1,0 +1,174 @@
+name: Render props video (parallel)
+
+# Actions tab → "Render props video (parallel)" → Run workflow → enter the path of a
+# manifest inside the PRIVATE video-stories repo (segments of props files + a sound file),
+# made by the episode's own build scripts. See tools/props/render.mjs for the format.
+#
+# How it works (free on this public repo):
+#   1. prepare   — check the manifest, split all frames into N slices
+#   2. chunk ×N  — N runners render N slices at the same time
+#   3. finalize  — join the slices, add the sound (loudness + limiter), checks (true peak,
+#                  length), then publish the MP4 as a release in the PRIVATE video-stories repo
+#
+# Privacy: this repo is public, so everything passed between jobs is encrypted
+# (AES-256, key = secret ARTIFACT_KEY, or STORIES_TOKEN if that isn't set) and logs never
+# print episode text. The finished video only ever lands in the private repo.
+#
+# Secrets: STORIES_TOKEN = fine-grained token for video-stories with Contents: Read and write
+# (write is needed to publish the release). Optional ARTIFACT_KEY = any long random string.
+on:
+  workflow_dispatch:
+    inputs:
+      episode:
+        description: 'Manifest file inside video-stories'
+        required: true
+      chunks:
+        description: 'Parallel render jobs (1–20)'
+        default: '12'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-props-${{ inputs.episode }}
+  cancel-in-progress: false
+
+env:
+  EP: ${{ inputs.episode }}
+  KEY: ${{ secrets.ARTIFACT_KEY || secrets.STORIES_TOKEN }}
+
+jobs:
+  prepare:
+    # Only the owner, only by hand, only in this repo (never forks / pull requests)
+    if: github.repository == 'bshah5230-maker/geo-videos' && github.event_name == 'workflow_dispatch' && github.actor == 'bshah5230-maker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      id: ${{ steps.plan.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the episode from the private repo
+        uses: actions/checkout@v4
+        with:
+          repository: bshah5230-maker/video-stories
+          token: ${{ secrets.STORIES_TOKEN }}
+          path: _stories
+      - name: Tripwire - no workflow may run on pull requests from forks
+        run: |
+          if grep -rnE '^\s*(pull_request_target|pull_request|workflow_run)\s*:' .github/workflows/; then
+            echo "::error::A workflow has a pull-request trigger. Secrets must never be reachable from PRs."; exit 1; fi
+      - name: Check inputs
+        env:
+          CHUNKS: ${{ inputs.chunks }}
+        run: |
+          case "$EP" in *..*|/*) echo "bad path"; exit 1;; esac
+          echo "$EP" | grep -Eq '^[A-Za-z0-9._/-]+\.json$' || { echo "bad path"; exit 1; }
+          test -f "_stories/$EP"
+          echo "$CHUNKS" | grep -Eq '^([1-9]|1[0-9]|20)$' || { echo "chunks must be 1-20"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Plan the slices
+        env:
+          CHUNKS: ${{ inputs.chunks }}
+        run: node tools/props/render.mjs "_stories/$EP" --stage plan --chunks "$CHUNKS"
+      - name: Plan the parallel render
+        id: plan
+        run: |
+          id=$(jq -r .id "_stories/$EP")
+          echo "$id" | grep -Eq '^[A-Za-z0-9_-]+$' || { echo "bad episode id"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c '[.chunks[].chunk]' "out/props/$id/plan.json")" >> "$GITHUB_OUTPUT"
+          jq '{fps, total, durationSec, chunks: (.chunks|length)}' "out/props/$id/plan.json"
+      - name: Encrypt the prepared data
+        run: |
+          id='${{ steps.plan.outputs.id }}'
+          tar czf - "out/props/$id" "$(dirname "_stories/$EP")" | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KEY -out prepared.enc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: prepared
+          path: prepared.enc
+          retention-days: 1
+
+  chunk:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: true
+      max-parallel: 20
+      matrix:
+        chunk: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: prepared
+      - name: Decrypt
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in prepared.enc | tar xzf -
+      - name: Render slice ${{ matrix.chunk }}
+        run: node tools/props/render.mjs "_stories/$EP" --stage chunk --chunk ${{ matrix.chunk }}
+      - name: Encrypt the slice
+        run: |
+          id='${{ needs.prepare.outputs.id }}'
+          c=$(printf %03d ${{ matrix.chunk }})
+          tar cf - out/props/$id/chunks/c${c}* | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KEY -out "chunk_${c}.enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.chunk }}
+          path: chunk_*.enc
+          retention-days: 1
+
+  finalize:
+    needs: [prepare, chunk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*'
+          merge-multiple: true
+      - name: Decrypt
+        run: |
+          id='${{ needs.prepare.outputs.id }}'
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in prepared.enc | tar xzf -
+          for f in chunk_*.enc; do
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in "$f" | tar xf -
+          done
+      - name: Join slices, mix sound, check
+        run: |
+          id='${{ needs.prepare.outputs.id }}'
+          node tools/props/render.mjs "_stories/$EP" --stage finalize --out "out/${id}.mp4"
+      - name: Publish the video to the private repo (release)
+        env:
+          GH_TOKEN: ${{ secrets.STORIES_TOKEN }}
+        run: |
+          id='${{ needs.prepare.outputs.id }}'
+          tag="render-${id}-${GITHUB_RUN_NUMBER}"
+          cp "out/props/$id/checks.json" checks.json
+          if ! gh release create "$tag" "out/${id}.mp4" checks.json \
+                --repo bshah5230-maker/video-stories --title "$tag" \
+                --notes "Rendered by geo-videos run ${GITHUB_RUN_ID}. Checks passed." ; then
+            echo "::error::Could not publish to video-stories. Give STORIES_TOKEN 'Contents: Read and write' on video-stories."
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KEY -in "out/${id}.mp4" -out final.enc
+            exit 1
+          fi
+      - name: Keep the encrypted video if publishing failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-encrypted
+          path: final.enc
+          if-no-files-found: ignore
+          retention-days: 3

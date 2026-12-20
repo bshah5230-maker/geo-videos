@@ -26,13 +26,15 @@ export type Racer = {
   trail: string; // trail colour (= its chip colour)
 };
 export type Lane = {z: number; addAt?: number}; // a lane can slide in at video time addAt
-export type Shot = {t: number; pos: V3; target: V3; fov: number; cut?: boolean; follow?: string}; // follow: pos/target x and y are offsets from that racer (z stays absolute)
+export type Shot = {t: number; pos: V3; target: V3; fov: number; cut?: boolean; follow?: string; lin?: boolean}; // follow: pos/target x and y are offsets from that racer (z stays absolute)
 export type TimeMap = {vt: number; st: number; speed: number}[]; // from video time vt on, sim time runs at `speed`
 export type Card = {
   from: number;
   to: number;
-  kind: 'question' | 'chips' | 'count' | 'label' | 'winner' | 'why' | 'score' | 'next' | 'bracket' | 'tag' | 'stamp' | 'diagram';
+  kind: 'question' | 'chips' | 'count' | 'label' | 'winner' | 'why' | 'score' | 'next' | 'bracket' | 'tag' | 'stamp' | 'diagram' | 'massdots' | 'energy' | 'lines';
   shapes?: {label: string; mass: 'solid' | 'hollow' | 'slide'; color: string}[]; // diagram: where each racer's mass sits, spinning
+  bars?: {label: string; color: string; speed: number; spin: number; heat?: number}[]; // energy: shares of the drop's energy (0-1)
+  side?: 'left' | 'right'; // massdots / energy: which side of the frame the panel sits on
   sub?: string; // diagram: a real-world example line
   pos?: [number, number]; // tag: centre position in % of the frame
   text?: string;
@@ -52,12 +54,14 @@ export type RaceProps = {
   time?: TimeMap;
   trails?: {from: number; to: number; tail?: number}[]; // video-time windows where trails are drawn (tail: only the last `tail` sim seconds)
   host?: HostConfig;
+  hostHide?: {from: number; to: number}[]; // video-time windows where the host is left out of shot (his lever stays)
   shots: Shot[];
   cards: Card[];
   ruler?: {x: number; z: number};
   scalePost?: V3;
   hall?: {W: number; H: number; D: number; zBack: number};
   exposure?: number;
+  mirror?: boolean; // floor reflection on (default) or off (e.g. a floor-level camera that should show no racer reflections)
   extras?: {kind: 'podium' | 'trophy'; pos: V3; s?: number; from?: number}[]; // ceremony set pieces
   placed?: {key: string; from: number; pos: V3}[]; // a racer shown at a fixed spot (e.g. on the podium) from video time `from`
   glow?: {key: string; from: number; to?: number; color?: string}[]; // a soft halo around a racer (e.g. the winner)
@@ -120,7 +124,8 @@ const camAt = (shots: Shot[], vt: number, followP: (key: string, vt: number) => 
   const A = resolve(a);
   if (!b || b.cut) return {pos: new THREE.Vector3(...A.pos), target: new THREE.Vector3(...A.target), fov: a.fov};
   const B = resolve(b);
-  const u = ease(Math.max(0, Math.min(1, (vt - a.t) / (b.t - a.t))));
+  const x = Math.max(0, Math.min(1, (vt - a.t) / (b.t - a.t)));
+  const u = b.lin ? x : ease(x); // lin: dense computed tracks move at a steady speed between keys
   const L = (p: V3, q: V3) => new THREE.Vector3(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2] + (q[2] - p[2]) * u);
   return {pos: L(A.pos, B.pos), target: L(A.target, B.target), fov: a.fov + (b.fov - a.fov) * u};
 };
@@ -396,7 +401,7 @@ const Lanes: React.FC<{ramp: RaceProps['ramp']; vt: number; st: number; release:
 
 // ---------------------------------------------------------------- glowing trail (additive tube, head stops at the racer)
 const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: number; tail?: number}> = ({rc, ramp, release, st, tail}) => {
-  const geo = useMemo(() => {
+  const geos = useMemo(() => {
     const pts: THREE.Vector3[] = [];
     // the head stops one radius behind the racer (by distance, so big and small racers both get a trail)
     const tau = Math.max(0, st - release);
@@ -406,14 +411,23 @@ const Trail: React.FC<{rc: Racer; ramp: RaceProps['ramp']; release: number; st: 
     const clean = pts.filter((p, k) => k === 0 || p.distanceTo(pts[k - 1]) > 1e-3);
     if (clean.length < 2) return null;
     const curve = new THREE.CatmullRomCurve3(clean);
-    return new THREE.TubeGeometry(curve, Math.min(300, clean.length * 2), Math.max(0.012, rc.r * 0.18), 10, false);
+    const rad = Math.min(0.016, Math.max(0.004, rc.r * 0.2)); // thin line of the centre's path, readable at any camera distance
+    return [new THREE.TubeGeometry(curve, Math.min(300, clean.length * 2), rad, 10, false), new THREE.TubeGeometry(curve, Math.min(300, clean.length * 2), rad * 1.8, 10, false)];
   }, [rc, ramp, release, st, tail]);
-  if (!geo) return null;
+  if (!geos) return null;
+  const [geo, geoHalo] = geos;
   const c = new THREE.Color(rc.trail);
+  // same brightness for every colour: lift the colour until its luminance reaches the same target (yellow, teal, red...)
+  const L = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  const core = c.clone().multiplyScalar(Math.min(1.6, 0.82 / Math.max(0.05, L)));
+  core.r = Math.min(1, core.r); core.g = Math.min(1, core.g); core.b = Math.min(1, core.b);
   return (
     <group>
-      <mesh geometry={geo}>
-        <meshBasicMaterial color={c.clone().multiplyScalar(2.4)} toneMapped={false} transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} />
+      <mesh geometry={geo} renderOrder={2}>
+        <meshBasicMaterial color={core} toneMapped={false} transparent opacity={0.95} depthWrite={false} />
+      </mesh>
+      <mesh geometry={geoHalo!} renderOrder={1}>
+        <meshBasicMaterial color={core.clone().multiplyScalar(0.45)} toneMapped={false} transparent opacity={0.55} blending={THREE.AdditiveBlending} depthWrite={false} />
       </mesh>
     </group>
   );
@@ -539,6 +553,92 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
               </AbsoluteFill>
             );
           }
+          case 'massdots': {
+            // dots start scattered, then fly to where each racer's mass really sits (all through it, or out at the rim); then the shapes roll
+            const shapes = c.shapes ?? [];
+            const R0 = 105 * S;
+            const tt = vt - c.from;
+            const fly = ease(Math.min(1, Math.max(0, (tt - 0.15) / 0.75)));
+            const roll = Math.max(0, tt - 0.95);
+            const N = 12;
+            return (
+              <div key={i} style={{position: 'absolute', top: 150 * S, [c.side === 'right' ? 'right' : 'left']: 60 * S, opacity: o, display: 'flex', flexDirection: 'column', gap: 18 * S, transform: `scale(${0.85 + 0.15 * s})`, transformOrigin: 'top left'}}>
+                {c.text && <div style={{...box, alignSelf: 'flex-start', padding: `${6 * S}px ${22 * S}px`, fontSize: 46 * S, color: '#ffffff'}}>{c.text}</div>}
+                <div style={{display: 'flex', gap: 34 * S}}>
+                  {shapes.map((sh, k) => {
+                    const spin = (roll * (sh.mass === 'hollow' ? 3.2 : 4.4) * 180) / Math.PI;
+                    return (
+                      <div key={k} style={{display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 * S}}>
+                        <svg width={R0 * 2 + 24} height={R0 * 2 + 24} viewBox={`${-R0 - 12} ${-R0 - 12} ${R0 * 2 + 24} ${R0 * 2 + 24}`}>
+                          <circle r={R0 + 6} fill="rgba(6,12,24,0.78)" />
+                          <g transform={`rotate(${spin})`}>
+                            <circle r={R0} fill="none" stroke={sh.color} strokeWidth={5 * S} />
+                            {Array.from({length: N}, (_, j) => {
+                              const a0 = j * 2.39996; // scattered start (golden angle spiral)
+                              const r0 = 0.25 + 0.6 * ((j * 0.618) % 1);
+                              const a1 = sh.mass === 'hollow' ? (j / N) * Math.PI * 2 : a0;
+                              const r1 = sh.mass === 'hollow' ? 0.9 : Math.sqrt((j + 0.5) / N) * 0.82;
+                              const rr = (r0 + (r1 - r0) * fly) * R0;
+                              const aa = a0 + (a1 - a0) * fly;
+                              return <circle key={j} cx={Math.cos(aa) * rr} cy={Math.sin(aa) * rr} r={R0 * 0.085} fill={sh.color} />;
+                            })}
+                          </g>
+                        </svg>
+                        <div style={{...box, padding: `${4 * S}px ${16 * S}px`, fontSize: 38 * S, color: sh.color}}>{sh.label}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {c.sub && <div style={{...box, alignSelf: 'flex-start', padding: `${6 * S}px ${20 * S}px`, fontSize: 40 * S, color: '#ffd23f', opacity: Math.min(1, Math.max(0, (tt - 1.0) / 0.25))}}>{c.sub}</div>}
+              </div>
+            );
+          }
+          case 'energy': {
+            // where the drop's energy goes: forward speed (racer colour), spinning (white hatch), heat from friction (orange)
+            const bars = c.bars ?? [];
+            const tt = vt - c.from;
+            const W0 = 620 * S;
+            return (
+              <div key={i} style={{position: 'absolute', top: 150 * S, [c.side === 'right' ? 'right' : 'left']: 60 * S, opacity: o, transform: `scale(${0.85 + 0.15 * s})`, transformOrigin: 'top left', ...box, padding: `${18 * S}px ${24 * S}px`, display: 'flex', flexDirection: 'column', gap: 14 * S}}>
+                {c.text && <div style={{fontSize: 46 * S, color: '#ffffff'}}>{c.text}</div>}
+                {bars.map((b, k) => {
+                  const g = ease(Math.min(1, Math.max(0, (tt - 0.15 - k * 0.18) / 0.7)));
+                  const heat = b.heat ?? 0;
+                  return (
+                    <div key={k} style={{display: 'flex', flexDirection: 'column', gap: 4 * S}}>
+                      <div style={{fontSize: 36 * S, color: b.color}}>{b.label}</div>
+                      <div style={{width: W0, height: 46 * S, borderRadius: 10 * S, background: 'rgba(255,255,255,0.1)', display: 'flex', overflow: 'hidden'}}>
+                        <div style={{width: W0 * b.speed * g, background: b.color, color: lum(b.color) > 0.55 ? '#0b1320' : '#fff', fontSize: 30 * S, display: 'flex', alignItems: 'center', paddingLeft: 10 * S, whiteSpace: 'nowrap', overflow: 'hidden'}}>SPEED {Math.round(b.speed * 100)}%</div>
+                        {b.spin > 0 && <div style={{width: W0 * b.spin * g, background: 'repeating-linear-gradient(135deg, #e8eef6 0 10px, #9aa6b4 10px 20px)', color: '#0b1320', fontSize: 30 * S, display: 'flex', alignItems: 'center', paddingLeft: 8 * S, whiteSpace: 'nowrap', overflow: 'hidden'}}>SPIN {Math.round(b.spin * 100)}%</div>}
+                        {heat > 0 && <div style={{width: W0 * heat * g, background: '#ff8a3d', color: '#0b1320', fontSize: 30 * S, display: 'flex', alignItems: 'center', paddingLeft: 8 * S, whiteSpace: 'nowrap', overflow: 'hidden'}}>HEAT {Math.round(heat * 100)}%</div>}
+                      </div>
+                    </div>
+                  );
+                })}
+                {c.sub && <div style={{fontSize: 38 * S, color: '#ffd23f', opacity: Math.min(1, Math.max(0, (tt - 1.1) / 0.25))}}>{c.sub}</div>}
+              </div>
+            );
+          }
+          case 'lines': {
+            // a title and short lines that pop in one after another (score tiers, end card)
+            const rows = c.rows ?? [];
+            const tt = vt - c.from;
+            return (
+              <div key={i} style={{position: 'absolute', top: 120 * S, [c.side === 'right' ? 'right' : 'left']: 70 * S, opacity: o, ...box, padding: `${20 * S}px ${30 * S}px`, display: 'flex', flexDirection: 'column', gap: 10 * S, transform: `scale(${0.88 + 0.12 * s})`, transformOrigin: 'top left'}}>
+                {c.text && <div style={{fontSize: 60 * S, color: '#ffd23f'}}>{c.text}</div>}
+                {rows.map((r, k) => {
+                  const a = ease(Math.min(1, Math.max(0, (tt - 0.25 - k * 0.3) / 0.25)));
+                  return (
+                    <div key={k} style={{display: 'flex', gap: 22 * S, alignItems: 'baseline', opacity: a, transform: `translateY(${(1 - a) * 20 * S}px)`}}>
+                      <span style={{fontSize: 54 * S, color: '#ffffff', minWidth: 150 * S}}>{r[0]}</span>
+                      <span style={{fontSize: 46 * S, color: r[2] ?? '#7dffb0'}}>{r[1]}</span>
+                    </div>
+                  );
+                })}
+                {c.sub && <div style={{fontSize: 40 * S, color: '#ff8fb0', opacity: Math.min(1, Math.max(0, (tt - 0.3 - rows.length * 0.3) / 0.25))}}>{c.sub}</div>}
+              </div>
+            );
+          }
           case 'stamp':
             return (
               <AbsoluteFill key={i} style={{justifyContent: c.at === 'top' ? 'flex-start' : 'center', paddingTop: c.at === 'top' ? 90 * S : 0, alignItems: 'center', opacity: o}}>
@@ -555,18 +655,24 @@ const Cards: React.FC<{cards: Card[]; vt: number; w: number; h: number}> = ({car
             );
           case 'bracket': {
             const rows = c.rows ?? [];
+            const tt = vt - c.from;
             return (
-              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o, background: 'rgba(4,8,16,0.55)'}}>
+              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o, background: 'rgba(4,8,16,0.28)'}}>
                 <div style={{...box, padding: `${24 * S}px ${40 * S}px`, transform: `scale(${0.9 + 0.1 * s})`, minWidth: 900 * S}}>
                   <div style={{fontSize: 64 * S, color: '#ffd23f', textAlign: 'center', marginBottom: 14 * S}}>{c.text}</div>
-                  {c.sub && <div style={{fontSize: 44 * S, color: '#ff8fb0', textAlign: 'center', marginBottom: 10 * S}}>{c.sub}</div>}
-                  {rows.map((r, k) => (
-                    <div key={k} style={{display: 'flex', justifyContent: 'space-between', gap: 24 * S, fontSize: 46 * S, color: '#fff', padding: `${6 * S}px 0`, borderTop: k ? '2px solid rgba(255,255,255,0.12)' : undefined}}>
-                      <span style={{color: r[2] === r[0] ? '#7dffb0' : r[2] ? 'rgba(255,255,255,0.45)' : '#fff'}}>{r[0]}</span>
-                      <span style={{color: 'rgba(255,255,255,0.5)'}}>VS</span>
-                      <span style={{color: r[2] === r[1] ? '#7dffb0' : r[2] ? 'rgba(255,255,255,0.45)' : '#fff'}}>{r[1]}</span>
-                    </div>
-                  ))}
+                  {rows.map((r, k) => {
+                    const a = ease(Math.min(1, Math.max(0, (tt - 0.12 - k * 0.14) / 0.3)));
+                    const pop = r[3] === 'new' ? Math.max(0, 1 - Math.abs(tt - 0.9) / 0.35) : 0; // the result just decided flashes once
+                    const col = (n: number) => (r[2] && r[2] !== '' && (r[2] === r[n] || r[2] === 'TIE') ? '#7dffb0' : r[2] ? 'rgba(255,255,255,0.45)' : '#fff');
+                    return (
+                      <div key={k} style={{display: 'flex', justifyContent: 'space-between', gap: 24 * S, fontSize: 46 * S, color: '#fff', padding: `${6 * S}px ${10 * S}px`, borderTop: k ? '2px solid rgba(255,255,255,0.12)' : undefined, opacity: a, transform: `translateX(${(1 - a) * -60 * S}px) scale(${1 + 0.06 * pop})`, background: pop ? `rgba(125,255,176,${0.22 * pop})` : undefined, borderRadius: 10 * S}}>
+                        <span style={{color: col(0)}}>{r[0]}</span>
+                        <span style={{color: 'rgba(255,255,255,0.5)'}}>{r[2] === 'TIE' ? 'TIE' : 'VS'}</span>
+                        <span style={{color: col(1)}}>{r[1]}</span>
+                      </div>
+                    );
+                  })}
+                  {c.sub && <div style={{fontSize: 44 * S, color: '#ff8fb0', textAlign: 'center', marginTop: 12 * S, opacity: Math.min(1, Math.max(0, (tt - 0.7) / 0.25))}}>{c.sub}</div>}
                 </div>
               </AbsoluteFill>
             );
@@ -678,7 +784,7 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
         <directionalLight position={[-3, 4, 4]} intensity={1.1} color={p.look.rim} />
         {/* rim from behind the start gates: dark racers (iron) keep a bright edge */}
         <directionalLight position={[-4, 3.5, -1.5]} intensity={1.6} color="#ffffff" />
-        <CinematicChamber look={p.look} cx={xEnd / 2} zBack={p.hall?.zBack ?? -7} W={p.hall?.W ?? 34} H={p.hall?.H ?? 14} D={p.hall?.D ?? 40} ruler={p.ruler} />
+        <CinematicChamber look={p.look} cx={xEnd / 2} zBack={p.hall?.zBack ?? -7} W={p.hall?.W ?? 34} H={p.hall?.H ?? 14} D={p.hall?.D ?? 40} ruler={p.ruler} mirror={p.mirror ?? true} />
         {p.scalePost && <ScalePost at={p.scalePost} />}
         {/* a lit ceiling: upward shots never look into black */}
         {p.hall && (
@@ -712,7 +818,7 @@ export const RaceShow: React.FC<RaceProps> = (p) => {
         })}
         {trailWin && p.racers.map((rc) => <Trail key={rc.key} rc={rc} ramp={p.ramp} release={p.release} st={st} tail={trailWin.tail} />)}
         {(p.extras ?? []).map((e, i) => <Extra key={i} e={e} vt={vt} />)}
-        {p.host && <HostPilot cfg={p.host} vt={vt} world={world} />}
+        {p.host && <HostPilot cfg={p.host} vt={vt} world={world} hidden={(p.hostHide ?? []).some((w) => vt >= w.from && vt < w.to)} />}
         <Fx replay={false} bloom={0.6} threshold={1.0} vignette={0.3} replayVignette={0.4} hdr />
       </ThreeCanvas>
       <Cards cards={p.cards} vt={vt} w={p.w} h={p.h} />
