@@ -145,7 +145,7 @@ export const PredictPhysics: React.FC<PredictProps> = ({data, fx = true, thumb})
   const look = (ep.tl as unknown as {look?: {kind: string; palette: ChamberLook & CineLook; trailFrom: number; trailRadius: number; trailFade?: number; bloomThreshold: number; exposure?: number; fog?: [number, number]; domeMarks?: {label: string; y: number}[]; hall?: {W: number; H: number; D: number; back: number}}}).look;
   const cine = look?.kind === 'cinematic' && !thumb; // dark cinematic hall + neon trails
   const chamber = (look?.kind === 'chamber' || cine) && !thumb;
-  const pathTrails = chamber && ['reveal', 'face', 'replay', 'winner', 'endcard'].includes(seg.kind);
+  const pathTrails = chamber && ((look as {trailKinds?: string[]}).trailKinds ?? ['reveal', 'face', 'replay', 'winner', 'endcard']).includes(seg.kind); // a Short can keep trails off shots where they would cross the host
   const trails = chamber ? false : thumb ? !!thumb.trails : ['reveal', 'replay', 'hook'].includes(seg.kind);
   const light: [[number, number, number], number] = gsim.generic && gsim.grid
     ? [[gsim.grid.pos[0], gsim.grid.h * 0.3, 0], Math.max(gsim.grid.w, gsim.grid.h) * 0.75]

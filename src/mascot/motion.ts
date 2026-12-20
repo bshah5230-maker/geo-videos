@@ -319,25 +319,24 @@ const headWant = (cfg: MotionConfig, world: World, t: number, yaw: number): [num
 };
 
 // critically damped springs integrated from t = 0 (deterministic for any frame)
+// memo of integrated spring states per config (the state at step k is the same whatever frame asks for it,
+// so continuing from the last cached step keeps every frame deterministic while avoiding re-integration)
+type SpringState = [number, number, number, number, number, number, number, number, number, number];
+const springMemo = new WeakMap<MotionConfig, SpringState[]>();
 const springs = (cfg: MotionConfig, world: World, t: number) => {
   const dt = 1 / 60;
-  let hy = 0;
-  let hyv = 0;
-  let hp = 0;
-  let hpv = 0;
-  let ey = 0;
-  let ep = 0;
-  let pk = 0;
-  let pkv = 0;
-  let prevZ = 0;
-  let prevV = 0;
   const n = Math.max(1, Math.round(t / dt));
-  const w0 = headWant(cfg, world, 0, stepsAt(cfg, 0).yaw);
-  hy = clamp(w0[0], -1.65, 1.65) * w0[2];
-  hp = clamp(w0[1], -0.6, 0.5) * w0[2];
-  ey = hy;
-  ep = hp;
-  for (let k = 1; k <= n; k++) {
+  let memo = springMemo.get(cfg);
+  if (!memo) {
+    const w0 = headWant(cfg, world, 0, stepsAt(cfg, 0).yaw);
+    const h0 = clamp(w0[0], -1.65, 1.65) * w0[2];
+    const p0 = clamp(w0[1], -0.6, 0.5) * w0[2];
+    memo = [[h0, 0, p0, 0, h0, p0, 0, 0, 0, 0]];
+    springMemo.set(cfg, memo);
+  }
+  const k0 = Math.min(n, memo.length - 1);
+  let [hy, hyv, hp, hpv, ey, ep, pk, pkv, prevZ, prevV] = memo[k0];
+  for (let k = k0 + 1; k <= n; k++) {
     const tk = k * dt;
     const yaw = stepsAt(cfg, tk).yaw;
     const [wy, wp, on] = headWant(cfg, world, tk, yaw);
@@ -364,6 +363,7 @@ const springs = (cfg: MotionConfig, world: World, t: number) => {
     const zeta = 0.35; // under-damped: it swings and settles
     pkv += (-wp2 * wp2 * pk - 2 * zeta * wp2 * pkv + acc * 1.6) * dt;
     pk += pkv * dt;
+    if (k === memo.length) memo.push([hy, hyv, hp, hpv, ey, ep, pk, pkv, prevZ, prevV]);
   }
   return {hy, hp, ey, ep, pack: clamp(pk, -0.5, 0.5)};
 };

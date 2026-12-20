@@ -146,34 +146,68 @@ export const runShortRules = (ep, epPath, phase, work) => {
       const lerp = (a, b, w) => a.map((v, i) => v + (b[i] - v) * w);
       const res = {};
       let inFrame = true;
+      const outKinds = new Set();
       for (const kind of ['hook', 'pause', 'reveal', 'replay', 'winner', 'loopback']) {
         const sk = shots[kind] ?? [];
         let mn = Infinity;
         for (let j = 0; j < sk.length; j++) {
+          if (sk[j].noHost) continue; // an insert shot of the cause, without the host
           const cams = [sk[j]];
           if (sk[j + 1] && !sk[j + 1].cut) for (const w of [0.25, 0.5, 0.75]) cams.push({pos: lerp(sk[j].pos, sk[j + 1].pos, w), target: lerp(sk[j].target, sk[j + 1].target, w), fov: sk[j].fov + (sk[j + 1].fov - sk[j].fov) * w});
           for (const c of cams) {
-            const top = proj(c, [h.at[0], h.at[1] + 1.8, h.at[2]]);
+            const top = proj(c, [h.at[0], h.at[1] + (h.rig ? h.rig.pelvisY + h.rig.neckY + 2 * h.rig.headC : 1.8), h.at[2]]);
             const bot = proj(c, [h.at[0], h.at[1], h.at[2]]);
             const fr = Math.abs(top.y - bot.y) / 2;
             mn = Math.min(mn, fr);
             const vis = top.z > 0 && Math.abs(top.x) < 0.98 && top.y < 0.98 && Math.min(top.y, bot.y) < 0.98;
-            if (!vis && fr < 1) inFrame = false;
+            if (!vis && fr < 1) {
+              inFrame = false;
+              outKinds.add(kind);
+            }
           }
         }
         if (sk.length) res[kind] = mn;
       }
       add('Mascot', 'Host ≥ 15% of frame height in every shot (face close-ups: full frame)', Object.values(res).every((v) => v >= 0.15), Object.entries(res).map(([k, v]) => `${k} ${v >= 1 ? 'close-up' : (v * 100).toFixed(0) + '%'}`).join(', '));
-      add('Mascot', 'Host in frame in every shot', inFrame, inFrame ? 'head + body inside the frame' : 'host leaves the frame');
+      add('Mascot', 'Host in frame in every shot', inFrame, inFrame ? 'head + body inside the frame' : `host leaves the frame in: ${[...outKinds].join(', ')}`);
+      // text never covers the host's face: the follow card vs the head at the card's time
+      {
+        const ec = tl.texts.find((x) => x.kind === 'end');
+        const sg = ec && tl.segments.find((x) => ec.from + 0.01 >= x.from && ec.from + 0.01 < x.to + 1e-6 && shots[x.kind]);
+        if (ec && sg) {
+          const sk = shots[sg.kind];
+          const mid = (Math.min(ec.to, sg.to) + ec.from) / 2;
+          const u = (mid - sg.from) / (sg.to - sg.from);
+          let j = 0;
+          while (j < sk.length - 1 && sk[j + 1].u <= u) j++;
+          const a = sk[j];
+          const b = sk[j + 1];
+          const w = b && !b.cut ? (u - a.u) / (b.u - a.u) : 0;
+          const c = b && !b.cut ? {pos: lerp(a.pos, b.pos, w), target: lerp(a.target, b.target, w), fov: a.fov + (b.fov - a.fov) * w} : a;
+          const hc = h.rig ? h.rig.pelvisY + h.rig.neckY + h.rig.headC : 1.5;
+          const r0 = h.rig ? h.rig.headC : 0.3;
+          const py = (y) => (1 - proj(c, [h.at[0], h.at[1] + y, h.at[2]]).y) * 960;
+          const face = [py(hc + r0), py(hc - r0)];
+          const top = ec.top;
+          const card = top !== undefined ? [top, top + 270] : [960 - 135, 960 + 135];
+          const clear = face[0] > card[1] || face[1] < card[0];
+          add('Mascot', 'Text never covers the host\'s face (follow card)', clear, `face ${face.map((v) => v.toFixed(0)).join('-')} px, card ${card.join('-')} px`);
+        }
+      }
       const root = epPath.split(`${path.sep}stories${path.sep}`)[0];
       let locked = null;
       try {
         locked = JSON.parse(fs.readFileSync(path.join(root, h.lockedDesign ?? 'brand/test-pilot/design.json'), 'utf8')).design;
       } catch {}
-      const diff = locked ? Object.keys(locked).filter((k) => locked[k] !== h.design?.[k]) : ['no locked design file'];
+      const diff = locked ? Object.keys(locked).filter((k) => JSON.stringify(locked[k]) !== JSON.stringify(h.design?.[k])) : ['no locked design file'];
       add('Mascot', 'Host matches the locked design file exactly', !diff.length, diff.length ? `differs: ${diff.join(', ')}` : 'locked design');
       const faces = h.keys.map((k) => h.poses[k.pose]?.face);
-      add('Mascot', 'Host arc: no shocked / terrified / dizzy (rider-only faces)', faces.every((f) => !['shock', 'terrified', 'dizzy'].includes(f)), [...new Set(faces)].join(' → '));
+      add('Mascot', 'Host arc: no terrified / dizzy (rider-only faces)', faces.every((f) => !['terrified', 'dizzy'].includes(f)), [...new Set(faces)].join(' → '));
+      add('Mascot', 'Never shocked AND amazed in the same Short', !(faces.some((f) => f === 'shock' || f === 'shocked') && faces.includes('amazed')), faces.includes('amazed') ? 'amazed only' : 'ok');
+      // logical arc: once he has doubted (nervous/worried), he may not later claim he knew (smug / told-you-so / confident-triumphant)
+      const doubt = faces.findIndex((f) => f === 'nervous' || f === 'worried');
+      const claims = faces.findIndex((f, i) => i > doubt && ['smug', 'toldyou', 'triumphant'].includes(f));
+      add('Mascot', 'Emotional arc is consistent (no "I knew it" after doubting)', doubt < 0 || claims < 0, doubt < 0 ? 'no doubt beat' : claims < 0 ? 'doubt -> discovery (no claim of knowing)' : `doubts, then '${faces[claims]}'`);
       const rel = h.keys.find((k) => k.lever === 1);
       const rv = tl.segments.find((x) => x.kind === 'reveal');
       add('Mascot', 'Host pulls the release exactly as the fall starts (animation never changes the sim)', !!rel && Math.abs(rel.t - rv.from) < 0.05, rel ? `lever thrown at ${rel.t.toFixed(2)} s, fall starts ${rv.from.toFixed(2)} s` : 'no lever key');

@@ -99,7 +99,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     // the challenge: big, centred, full strength from frame 0, through the build-up
     tl.texts.push({from: 0, to: r3(bs.to), kind: 'question', text: L.question, pop: true, center: true});
     if (L.pauseText !== false) text(ps.from, ps.to, 'pause', 'PAUSE AND PICK!', true); // a Short may drop it (the countdown says it)
-    // the set-up's key fact, readable on a phone, while the viewer picks (Bilal, 2026-12-19)
+    // the set-up's key fact, readable on a phone, while the viewer picks
     if (L.premise) tl.texts.push({from: r3(ps.from + 0.15), to: r3(ps.to), kind: 'premise', text: L.premise, pop: true, ...(L.premiseTop ? {top: L.premiseTop} : {}), ...(L.premiseAlign ? {align: L.premiseAlign} : {}), ...(L.premiseMaxW ? {maxW: L.premiseMaxW} : {})} as never);
     tl.sfx.push({t: ps.from, type: 'pop', gain: 0.8});
     const step = Math.min(1, (T.pause - 0.75) / 3);
@@ -153,6 +153,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
     if (L.endCard && L.endCardOverlay) {
       // follow card over the moving action (rewatch rule): the last ≤ 0.7 s of the answer, no held shot
       text(r3(ws.to - (T.endCard ?? 0.7)), ws.to, 'end', L.endCard, true);
+      if (L.endCardTop !== undefined) (tl.texts[tl.texts.length - 1] as {top?: number}).top = L.endCardTop; // keep the card clear of the host's face
     } else if (L.endCard) {
       const es = seg('endcard', T.endCard ?? 1.0, pz.id, n);
       simStatic(es, pz.id, settle);
@@ -190,7 +191,7 @@ ep.puzzles.forEach((pz: Record<string, any>, i: number) => {
         for (let j = 1; j < out.length; j++) if (out[j].t < out[j - 1].t) throw new Error(`host ${name} out of order`);
         return out;
       };
-      (tl as unknown as {host: unknown}).host = {...L.host, keys: res(L.host.keys, 'keys'), look: res(L.host.look, 'look'), grip: res(L.host.grip, 'grip'), steps: res(L.host.steps, 'steps')};
+      (tl as unknown as {host: unknown}).host = {...L.host, keys: res(L.host.keys, 'keys'), look: res(L.host.look, 'look'), grip: res(L.host.grip, 'grip'), steps: res(L.host.steps, 'steps'), base: res(L.host.base, 'base')};
     }
     return;
   }

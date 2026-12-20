@@ -225,7 +225,7 @@ export const Overlay: React.FC<{tl: Timeline; sims: Record<string, SimData>; vt:
           case 'end':
           case 'next':
             return (
-              <AbsoluteFill key={i} style={{justifyContent: 'center', alignItems: 'center', opacity: o}}>
+              <AbsoluteFill key={i} style={{justifyContent: (t as {top?: number}).top !== undefined ? 'flex-start' : 'center', alignItems: 'center', paddingTop: (t as {top?: number}).top ?? 0, opacity: o}}>
                 <div style={{background: t.kind === 'next' ? INK : '#fff', color: t.kind === 'next' ? YEL : INK, borderRadius: 34, padding: '24px 60px', boxShadow: card, transform: `scale(${0.8 + 0.2 * s})`, maxWidth: portrait ? 980 : 1700}}>
                   <div style={{fontFamily: DISPLAY, fontSize: portrait ? 96 : 120, textAlign: 'center', lineHeight: 1.05}}>{t.text}</div>
                 </div>

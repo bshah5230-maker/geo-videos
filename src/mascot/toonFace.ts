@@ -42,6 +42,8 @@ export const EXPRESSIONS: Record<string, Partial<FaceParams>> = {
   smug: {lidL: 0.48, lidR: 0.12, browRaise: [0, 22], browL: 10, browR: -4, mouth: 'smirk', mcurve: 0.9, mw: 1.1, mx: 12},
   worried: {open: 1.1, pupil: 0.8, browL: -22, browR: -22, browY: 14, mouth: 'pout', mcurve: -0.8, mw: 0.75, sweat: 1},
   dizzy: {eye: 'spiral', browL: -6, browR: 8, mouth: 'wobble', mw: 1.1, mcurve: 0, mopen: 0.1},
+  delighted: {open: 1.12, pupil: 1.05, browY: 16, browL: -4, browR: -4, mouth: 'grin', mopen: 0.7, mw: 1.15, mcurve: 1},
+  suspense: {open: 1.28, pupil: 0.85, browY: 20, browL: -6, browR: -6, mouth: 'flat', mw: 0.5, mcurve: -0.05},
   think: {lidL: 0.2, lidR: 0.2, browRaise: [24, 0], mouth: 'flat', mw: 0.7, mx: -14},
 };
 

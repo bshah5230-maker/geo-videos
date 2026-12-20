@@ -185,6 +185,28 @@ const CONTACT_AO = new THREE.ShaderMaterial({
   fragmentShader: 'uniform vec3 ball; uniform float rb; varying vec3 vW; void main(){ float d = distance(vW, ball); float a = pow(1.0 - smoothstep(rb * 1.0, rb * 2.8, d), 1.5) * 0.72; gl_FragColor = vec4(0.0, 0.04, 0.09, a); }',
 });
 
+// an open round cup (lathe: floor, tapered wall, open top), a light rim and a side handle: reads as a cup at any size
+type CupPart = {size: [number, number]; pos: number[]; color: string; inner?: string; rim?: string};
+type PartR = {geo: THREE.BufferGeometry; mat: THREE.Material; pos: THREE.Vector3; rot?: number[]};
+const cupParts = (p: CupPart, cine: boolean): PartR[] => {
+  const [r, h] = p.size;
+  const glow = (c: string) => (cine ? {emissive: new THREE.Color(c), emissiveIntensity: 0.22} : {});
+  const base = new THREE.Vector3(...(p.pos as [number, number, number]));
+  const at = (x: number, y: number, z: number) => base.clone().add(new THREE.Vector3(x, y, z));
+  const t = r * 0.09;
+  const outer = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(r * 0.86, 0), new THREE.Vector2(r * 0.97, h * 0.12), new THREE.Vector2(r * 1.04, h)], 48);
+  const inner = new THREE.LatheGeometry([new THREE.Vector2(r * 1.04 - t, h), new THREE.Vector2(r * 0.97 - t, h * 0.14), new THREE.Vector2(0, h * 0.14)], 48);
+  const cupMat = new THREE.MeshStandardMaterial({color: p.color, roughness: 0.4, side: THREE.DoubleSide, ...glow(p.color)});
+  const inMat = new THREE.MeshStandardMaterial({color: p.inner ?? p.color, roughness: 0.6, side: THREE.DoubleSide});
+  const rimMat = new THREE.MeshStandardMaterial({color: p.rim ?? '#ffffff', roughness: 0.35, ...glow(p.rim ?? '#ffffff')});
+  return [
+    {geo: outer, mat: cupMat, pos: at(0, 0, 0), rot: undefined as number[] | undefined},
+    {geo: inner, mat: inMat, pos: at(0, 0, 0), rot: undefined},
+    {geo: new THREE.TorusGeometry(r * 1.04 - t / 2, t * 0.75, 12, 64), mat: rimMat, pos: at(0, h, 0), rot: [Math.PI / 2, 0, 0]},
+    {geo: new THREE.TorusGeometry(h * 0.3, r * 0.08, 12, 32, Math.PI), mat: cupMat, pos: at(-r * 1.0, h * 0.52, 0), rot: [0, 0, Math.PI / 2]},
+  ];
+};
+
 const RIM_BALL = RIM.clone();
 RIM_BALL.uniforms = {col: {value: new THREE.Color('#ffd6d0').multiplyScalar(3.2)}};
 
@@ -204,6 +226,9 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
         });
         return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({map: tex, roughness: 0.45, metalness: 0, clearcoat: 0.4, clearcoatRoughness: 0.4, envMapIntensity: 0.45, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
       }
+      if (o.shape === 'sphere' && cine && (o as {pattern?: string}).pattern === 'solid')
+        // cinematic solid ball: one colour, no glow, no pattern, so it looks the same from every angle
+        return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({color: o.color, roughness: 0.42, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.5, envMapIntensity: 0.4, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
       if (o.shape === 'sphere' && cine)
         // cinematic: plain glossy ball, soft highlights from the hall's lights (environment reflections)
         return {geo: new THREE.SphereGeometry(o.size![0], 64, 48), mat: new THREE.MeshPhysicalMaterial({color: o.color === '#ff6b6b' ? '#d90f1a' : o.color, roughness: 0.3, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 0.9, emissive: o.color === '#ff6b6b' || !o.color ? new THREE.Color('#6a0008') : new THREE.Color(o.color).multiplyScalar(0.12), emissiveIntensity: 0.55, userData: {env: true}} as THREE.MeshPhysicalMaterialParameters), parts: null};
@@ -215,7 +240,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       return {
         geo: null,
         mat: null,
-        parts: (o.parts ?? []).map((p) => ({geo: new THREE.BoxGeometry(...(p.size as [number, number, number])), mat: new THREE.MeshStandardMaterial({color: p.color, roughness: 0.45, ...(cine ? {emissive: new THREE.Color(p.color), emissiveIntensity: 0.28} : {}), ...((p as {opacity?: number}).opacity !== undefined ? {transparent: true, opacity: (p as {opacity?: number}).opacity, depthWrite: false} : {})}), pos: new THREE.Vector3(...(p.pos as [number, number, number]))})),
+        parts: (o.parts ?? []).flatMap((p): PartR[] => (p.shape === 'cup' ? cupParts(p as unknown as CupPart, cine) : [{geo: new THREE.BoxGeometry(...(p.size as [number, number, number])), mat: new THREE.MeshStandardMaterial({color: p.color, roughness: 0.45, ...(cine ? {emissive: new THREE.Color(p.color), emissiveIntensity: 0.28} : {}), ...((p as {opacity?: number}).opacity !== undefined ? {transparent: true, opacity: (p as {opacity?: number}).opacity, depthWrite: false} : {})}), pos: new THREE.Vector3(...(p.pos as [number, number, number])), rot: undefined as number[] | undefined} as PartR])),
       };
     });
     const statics = (g.statics ?? []).map((s) => {
@@ -281,7 +306,7 @@ export const GenericScene: React.FC<{sim: SimData; st: number; bp: number; trail
       return (
         <group key={`b${i}${key}`} position={pos} quaternion={q}>
           {r.parts.map((p, k) => (
-            <Solid key={k} geo={p.geo} mat={ghost === undefined ? p.mat : res.ghostMat} bp={bp} position={p.pos} ghost={ghost} />
+            <Solid key={k} geo={p.geo} mat={ghost === undefined ? p.mat : res.ghostMat} bp={bp} position={p.pos} rotation={p.rot} ghost={ghost} />
           ))}
         </group>
       );

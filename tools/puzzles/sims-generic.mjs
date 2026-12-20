@@ -632,7 +632,7 @@ export function domeSlide(pz) {
   };
 }
 
-// ---------------------------------------------------------------- loop cart: will the rider make it?
+// ---------------------------------------------------------------- loop cart: a rider on a loop track
 // A cart (+ rider, one rigid body, total mass m) runs down a ramp into a vertical loop. No rail lock:
 // the track can only push. Exact 1-D equation of motion along the centre-of-mass path, then free flight
 // (ballistic, spin kept) once the track would have to pull, then landing back on the track.
@@ -876,7 +876,7 @@ export function hingedBoard(pz) {
   // cup (open box, light) at P.cupAt from the hinge; tee platform at the free end (stays level at the start angle)
   const cupR = P.cupR * s;
   const r = P.r * s;
-  const cupH = Math.max(0.06 * s, 1.1 * r); // walls taller than the ball's radius, or it can't stay in
+  const cupH = P.cupH !== undefined ? P.cupH * s : Math.max(0.06 * s, 1.1 * r); // walls taller than the ball's radius, or it can't stay in
   const cupX = P.cupAt * s - L / 2;
   const wall = 0.004 * s;
   const light = 50;
@@ -959,13 +959,14 @@ export function hingedBoard(pz) {
   void ballIn;
   // theory (uniform rod about its end): tip vertical acceleration = (3/2) g cos²θ at release
   const tipTheory = 1.5 * G * Math.cos(th) ** 2;
-  const verify = {sim: 'hinged-board', scale: s, tipAccelSim_g: tipAcc && r5(tipAcc / G), tipAccelTheory_g: r5(tipTheory / G), ballInCup: inCup, ballEntersCupAt: ballIn && r5(ballIn), boardFlatAt: landed && r5(landed)};
+  // the 'clear margin' regime: the tip must clearly outrun g (≥ 1.1 g needs a start angle ≲ 31°; the limit is 35.3°)
+  const verify = {sim: 'hinged-board', scale: s, startAngleDeg: P.angleDeg, clearMargin: tipTheory / G >= 1.1, tipAccelSim_g: tipAcc && r5(tipAcc / G), tipAccelTheory_g: r5(tipTheory / G), ballInCup: inCup, ballEntersCupAt: ballIn && r5(ballIn), boardFlatAt: landed && r5(landed)};
   verify.pass = inCup && tipAcc !== null && rel(tipAcc, tipTheory) < 0.08;
   const C = P.colors ?? {board: '#ffd23f', cup: '#ff3c78', ball: '#2ec4b6'};
   const k = (v) => v * s;
   return {
     out: out('hinged-board', rec, [
-      {key: 'BOARD', shape: 'compound', noSize: true, color: C.board, parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: C.board}, ...parts.map(([x, y, z, hx, hy, hz], j) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: j === 0 ? C.cupIn ?? C.cup : C.cup, ...(j > 0 && P.cupWallOpacity !== undefined ? {opacity: P.cupWallOpacity} : {})})), {shape: 'box', size: [0.008 * s, teeH, 0.008 * s], pos: [L / 2 - e, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
+      {key: 'BOARD', shape: 'compound', noSize: true, color: C.board, parts: [{shape: 'box', size: [L, T, W], pos: [0, 0, 0], color: C.board}, ...(P.cupLook === 'mug' ? [{shape: 'cup', size: [cupR, cupH], pos: [cupX, T / 2, 0], color: C.cup, inner: C.cupIn ?? C.cup, rim: C.cupRim ?? '#fff4ea'}] : parts.map(([x, y, z, hx, hy, hz], j) => ({shape: 'box', size: [hx * 2, hy * 2, hz * 2], pos: [x, y, z], color: j === 0 ? C.cupIn ?? C.cup : C.cup, ...(j > 0 && P.cupWallOpacity !== undefined ? {opacity: P.cupWallOpacity} : {})}))), {shape: 'box', size: [0.008 * s, teeH, 0.008 * s], pos: [L / 2 - e, T / 2 + teeH / 2, 0], color: '#ffffff'}]},
       {key: 'A', shape: 'sphere', size: [r], color: C.ball, look: 'glossy', trail: true, ...(P.ballTrail ? {trailColor: P.ballTrail} : {}), ...(P.ballPattern ? {pattern: P.ballPattern, stripe: C.stripe} : {})},
       ...objs,
     ], {

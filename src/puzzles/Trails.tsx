@@ -80,7 +80,23 @@ export const Trails: React.FC<{sim: SimData; from: number; st: number; radius: n
     // neon: ONE continuous tube over the newest `fade` seconds; vertex colours fade it to nothing
     // toward the old end (additive, so faded = invisible: a smooth tail, no bands)
     const tail = Math.max(from, st - fade);
-    const c = curveOf(sim, i, tail, st);
+    // the head stops at the object's surface: a glowing tube must never show through (or bloom inside) the object
+    let head = st;
+    const r0 = (o as {shape?: string; size?: number[]}).shape === 'sphere' ? ((o as {size?: number[]}).size?.[0] ?? 0) : 0;
+    if (r0 > 0) {
+      const A = new THREE.Vector3();
+      const B = new THREE.Vector3();
+      const Qh = new THREE.Quaternion();
+      poseAt(sim, i, st, A, Qh);
+      for (let k = 1; k <= Math.ceil((st - tail) * 240) + 1; k++) {
+        head = st - k / 240;
+        if (head <= tail) break;
+        poseAt(sim, i, head, B, Qh);
+        if (B.distanceTo(A) >= r0 * 1.15) break;
+      }
+    }
+    if (head <= tail + 1e-3) return;
+    const c = curveOf(sim, i, tail, head);
     if (!c) return;
     const g: React.ReactNode[] = [];
     const seg = Math.min(400, Math.max(16, c.n * 2));
