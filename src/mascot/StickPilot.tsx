@@ -28,14 +28,15 @@ export type Pose = {
   root?: {y?: number; x?: number; rx?: number; ry?: number; rz?: number}; // pelvis offset (m) + body rotation
   spine?: {x?: number; z?: number; y?: number}; // + x = lean forward, y = twist
   head?: {x?: number; y?: number; z?: number}; // + x = nod down, y = turn, z = tilt
-  armL?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean; wrist?: [number, number, number]};
-  armR?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean; wrist?: [number, number, number]};
+  armL?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean; wrist?: [number, number, number]; hand?: string; reach?: [number, number, number]; reachHead?: [number, number, number]; pole?: [number, number, number]};
+  armR?: {fwd?: number; out?: number; twist?: number; elbow?: number; thumb?: boolean; wrist?: [number, number, number]; hand?: string; reach?: [number, number, number]; reachHead?: [number, number, number]; pole?: [number, number, number]};
   shrug?: number; // 0..1 lifts both shoulders (motion layer)
+  squash?: number; // 1 = none, <1 squash, >1 stretch (cartoon rig)
   hop?: number; // jump height (m) of a repeating little hop while held (motion layer)
   fromBase?: ('arms' | 'spine' | 'head' | 'pelvis' | 'legs')[]; // parts taken from the base motion clip (motion layer)
   legL?: {fwd?: number; out?: number; knee?: number};
   legR?: {fwd?: number; out?: number; knee?: number};
-  face?: Face;
+  face?: Face | string;
 };
 
 const D = Math.PI / 180;
@@ -349,7 +350,7 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
         clearcoat: 1,
         clearcoatRoughness: 0.05,
         emissive: new THREE.Color(design.eyes).multiplyScalar(1.5),
-        emissiveMap: faceTex(face),
+        emissiveMap: faceTex(face as Face),
       }),
     [design, face],
   );

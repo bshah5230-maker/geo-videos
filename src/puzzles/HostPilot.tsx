@@ -5,6 +5,7 @@
 import React, {useMemo} from 'react';
 import * as THREE from 'three';
 import {StickPilot, type PilotDesign} from '../mascot/StickPilot';
+import {ToonPilot, type HandShape} from '../mascot/ToonPilot';
 import {motionAt, type MotionConfig, type World} from '../mascot/motion';
 
 export type HostConfig = MotionConfig & {
@@ -38,7 +39,11 @@ export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World}> = 
   }, [cfg.at, lv, yaw0]);
   return (
     <group>
+      {cfg.model === 'toon' ? (
+        <ToonPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} face={{a: ms.live.a, b: ms.live.b, u: ms.live.u, look: ms.live.look, blink: ms.live.blink, t: vt}} hands={ms.hands as {L: HandShape; R: HandShape}} squash={ms.squash} shoulderLift={ms.shoulderLift} />
+      ) : (
       <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} shoulderLift={ms.shoulderLift} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}}} />
+      )}
       {lv && (
         <group position={cfg.at} rotation={[0, yaw0, 0]}>
           <group position={lv.at}>
