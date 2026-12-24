@@ -25,6 +25,7 @@ export type InkObj = {
   keys?: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; // animated objects (character clock)
   bend?: number; flutter?: number;
   vis?: [number, number]; // only there between these times (character clock)
+  noContact?: boolean; shake?: number; lid?: number; // rope to a handle: radius of the lid edge it passes over (0 = straight) // effects (sparks, cracks, steam) are left out of the contact check
   via?: V3[]; // rope: passes over these points (e.g. thrown over a beam), pulled straight between them // sheet: how far the paper curls and how fast it flutters
   attach?: string; attachT?: number; attachOff?: V3; // held: follows a named anchor (e.g. 'handR') from attachT on
   dialKeys?: {t: number; value: number; text: string}[]; // a dial that changes during the shot
@@ -59,7 +60,8 @@ export type InkProps = {
   view?: {full: [number, number]; keys: {f: number; off: [number, number]}[]};
   // leave out what moves (characters, ropes, animated objects, motes): for a background rendered once per locked shot
   hideMoving?: boolean; fx?: boolean;
-  frameMap?: number[]; // render only these frames of the shot, in order (skip frames that would repeat)
+  frameMap?: number[];
+  contactCheck?: boolean; // log every frame where characters, ropes or moving props go inside each other // render only these frames of the shot, in order (skip frames that would repeat)
   hostPath?: {t: number; at: V3; yaw?: number; pitch?: number; lift?: number}[];
   stoveKeys?: {t: number; at?: V3; rot?: V3; face?: Partial<StoveFace>}[]; outline?: boolean; tones?: number[]; depthRange?: [number, number];
 };
@@ -379,7 +381,7 @@ const M: React.FC<{c?: string; glow?: number; o?: number; t?: TexKind; r?: [numb
   const map = useMemo(() => wearMap(t, r), [t, r?.[0], r?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   return <meshStandardMaterial color={c} map={map} emissive={glow ? c : '#000000'} emissiveIntensity={glow} transparent={o < 1} opacity={o} />;
 };
-const Obj: React.FC<{o: InkObj}> = ({o}) => {
+const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
   let sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];
   if (o.keys?.some((k) => k.scale)) { const hs = o.keys!.filter((k) => k.scale); const [a, b, u] = seg(hs, inkClock.t); sc = lerpV(a.scale!, b.scale!, u); }
   const sz = o.size ?? [];
@@ -478,7 +480,7 @@ const Obj: React.FC<{o: InkObj}> = ({o}) => {
     const hp = o.keys.filter((k) => k.pos); if (hp.length) pos = crV(hp, (k) => k.pos, t);
     const hr = o.keys.filter((k) => k.rot); if (hr.length) { const [a, b, u] = seg(hr, t); rot = lerpV(a.rot!, b.rot!, u); }
   }
-  return <group userData={{attachCfg: o.attach ? o : undefined}} position={pos} rotation={rot ? [rot[0], rot[1], rot[2]] : undefined} scale={sc as V3}>{body}</group>;
+  return <group userData={{attachCfg: o.attach ? o : undefined, contact: o.noContact || o.kind === 'motes' || o.kind === 'cone' || o.kind === 'spark' ? undefined : `obj${idx ?? ''}:${o.kind}`, contactMoving: !!(o.keys?.length || o.attach), contactAttached: o.attach}} position={pos} rotation={rot ? [rot[0], rot[1], rot[2]] : undefined} scale={sc as V3}>{body}</group>;
 };
 
 const Dial: React.FC<{o: InkObj}> = ({o}) => {
@@ -567,7 +569,7 @@ const Sheet: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
     g.computeVertexNormals();
     return g;
   }, [w, th, h, A, f, t]);
-  return <mesh userData={ud} geometry={geo} castShadow receiveShadow><M c={o.color ?? '#f6f3ec'} t={o.tex} r={o.rep} /></mesh>;
+  return <mesh userData={ud} geometry={geo} castShadow receiveShadow><M c={o.color ?? '#f6f3ec'} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
 };
 
 const Tube: React.FC<{o: InkObj}> = ({o}) => {
@@ -585,9 +587,21 @@ const findAnchor = (root: THREE.Object3D, name: string) => {
 };
 // rope between two anchors, rebuilt every frame: slack (droops, lies on the floor) while shorter than its length,
 // straight when pulled tight; after the snap it shivers and settles
-export const inkClock = {t: 0, ct: 0};
+export const inkClock = {t: 0, ct: 0, f: 0};
 const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
-  if (o.via?.length) return new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a.clone(), ...o.via.map((q) => new THREE.Vector3(...q)), b.clone()], false, 'centripetal'), 160, o.size?.[0] ?? 0.018, 10, false);
+  if (o.via?.length) {
+    // a rope under strain trembles: small fast sideways shivers along its free spans (camera clock, so every frame moves)
+    const sh = o.shake ?? 0, ct = inkClock.ct;
+    const pts = [a.clone(), ...o.via.map((q) => new THREE.Vector3(...q)), b.clone()];
+    const out: THREE.Vector3[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i], p1 = pts[i + 1], side = new THREE.Vector3().subVectors(p1, p0).cross(new THREE.Vector3(0, 0.3, 1)).normalize();
+      out.push(p0);
+      if (sh) for (const u of [0.33, 0.66]) out.push(p0.clone().lerp(p1, u).addScaledVector(side, sh * Math.sin(ct * 57 + i * 2.1 + u * 9) * Math.sin(Math.PI * u)));
+    }
+    out.push(pts[pts.length - 1]);
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(out, false, 'centripetal'), 160, o.size?.[0] ?? 0.018, 10, false);
+  }
   if (o.coil && !(o.snapT !== undefined && t >= o.snapT)) {
     // handle -> down to the coil -> spare turns lying on the floor -> up to the other end
     const c = new THREE.Vector3(...o.coil.at), r = o.coil.r ?? 0.11;
@@ -595,7 +609,13 @@ const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
     const rise = a.distanceTo(new THREE.Vector3(c.x - r, 0.02, c.z));
     let spare = Math.max(0, (o.len ?? 3) - drop - rise);
     const pts: THREE.Vector3[] = [b.clone()];
-    const bm = b.clone().lerp(new THREE.Vector3(c.x + r, 0.02, c.z), 0.6); bm.y = Math.max(0.03, bm.y - 0.12); pts.push(bm);
+    // over the lid edge and down the stove's side (never through its body), then along the floor to the coil
+    const h = new THREE.Vector2(c.x + r - b.x, c.z - b.z); const R = o.lid ?? 0.36;
+    if (h.length() > R + 0.1) {
+      h.normalize();
+      pts.push(new THREE.Vector3(b.x + h.x * R * 0.6, b.y + 0.05, b.z + h.y * R * 0.6), new THREE.Vector3(b.x + h.x * R, b.y - 0.02, b.z + h.y * R),
+               new THREE.Vector3(b.x + h.x * (R + 0.04), 0.3, b.z + h.y * (R + 0.04)), new THREE.Vector3(b.x + h.x * (R + 0.08), 0.03, b.z + h.y * (R + 0.08)));
+    } else { const bm = b.clone().lerp(new THREE.Vector3(c.x + r, 0.02, c.z), 0.6); bm.y = Math.max(0.03, bm.y - 0.12); pts.push(bm); }
     pts.push(new THREE.Vector3(c.x + r, 0.02, c.z));
     const turns = spare / (2 * Math.PI * r);
     const nSeg = Math.max(2, Math.ceil(turns * 18));
@@ -609,6 +629,21 @@ const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
     pts.push(a.clone());
     return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 220, o.size?.[0] ?? 0.018, 10, false);
   }
+  if (o.to === 'handle' && !o.coil && !o.via && (o.lid ?? 0.36) > 0) {
+    const R = o.lid ?? 0.36, h = new THREE.Vector2(a.x - b.x, a.z - b.z), dh = h.length();
+    if (dh > R + 0.05 && a.y < b.y + 0.3) {
+      h.normalize();
+      const e = new THREE.Vector3(b.x + h.x * R, b.y - 0.02, b.z + h.y * R);
+      const rest = ropeGeoFree({...o, len: Math.max(0, (o.len ?? 0) - b.distanceTo(e))}, a, e, t);
+      const head = new THREE.CatmullRomCurve3([b.clone(), new THREE.Vector3(b.x + h.x * R * 0.6, b.y + 0.05, b.z + h.y * R * 0.6), e.clone()]);
+      const restPts = (rest.parameters as {path: THREE.Curve<THREE.Vector3>}).path.getPoints(60);
+      const all = [...restPts, ...head.getPoints(8).reverse().slice(1)];
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(all, false, 'centripetal'), 160, o.size?.[0] ?? 0.018, 10, false);
+    }
+  }
+  return ropeGeoFree(o, a, b, t);
+};
+const ropeGeoFree = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number): THREE.TubeGeometry => {
   const D = a.distanceTo(b);
   const len = o.len ?? 0;
   let sagD = (o.sag ?? 0) * D * 1.0;
@@ -791,18 +826,136 @@ const Cam: React.FC<{c: InkProps['cam']; keys?: InkProps['camKeys']; t: number; 
   return null;
 };
 
+// ---------------------------------------------------------------- contact check
+// Characters, ropes and moving props must never go inside each other. Points sampled on the surface of one body
+// (pushed 1.5 cm inwards, so touching is fine) are tested against the other body's meshes with rays in two
+// directions (inside = odd number of crossings both ways). Results go to the console, one line per frame.
+const CONTACT_TOL = 0.015;
+const rayDirs = [new THREE.Vector3(1, 0.013, 0.007).normalize(), new THREE.Vector3(-0.011, -1, 0.009).normalize()];
+const meshesOf = (g: THREE.Object3D) => {
+  const out: THREE.Mesh[] = [];
+  g.traverseVisible((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.isOutline && !m.userData.inkSkip && !(m.material as THREE.Material & {transparent?: boolean; opacity?: number}).transparent) out.push(m); });
+  return out;
+};
+const boxOf = (ms: THREE.Mesh[]) => { const b = new THREE.Box3(); for (const m of ms) b.expandByObject(m); return b; };
+const samplePts = (ms: THREE.Mesh[], per = 48) => {
+  const pts: THREE.Vector3[] = []; const v = new THREE.Vector3(), n = new THREE.Vector3(); const nm = new THREE.Matrix3();
+  for (const m of ms) {
+    const pos = m.geometry.getAttribute('position'); const nor = m.geometry.getAttribute('normal');
+    if (!pos) continue;
+    nm.getNormalMatrix(m.matrixWorld);
+    const step = Math.max(1, Math.floor(pos.count / per));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      if (nor) { n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize(); v.addScaledVector(n, -CONTACT_TOL); }
+      pts.push(v.clone());
+    }
+  }
+  return pts;
+};
+const rc = new THREE.Raycaster();
+const insideCount = (pts: THREE.Vector3[], targets: THREE.Mesh[]) => {
+  if (!pts.length || !targets.length) return 0;
+  const tb = boxOf(targets);
+  const near = pts.filter((q) => tb.containsPoint(q));
+  if (!near.length) return 0;
+  const sides = targets.map((m) => { const mt = m.material as THREE.Material; const s0 = mt.side; mt.side = THREE.DoubleSide; return [mt, s0] as const; });
+  let n = 0;
+  for (const q of near) {
+    let inside = true;
+    for (const d of rayDirs) {
+      rc.set(q, d); rc.far = 50;
+      if (rc.intersectObjects(targets, false).length % 2 === 0) { inside = false; break; }
+    }
+    if (inside) n++;
+  }
+  for (const [mt, s0] of sides) mt.side = s0;
+  return n;
+};
+const contactProbe = (root: THREE.Object3D) => {
+  root.updateMatrixWorld(true);
+  const groups: {name: string; moving: boolean; attached?: string; ms: THREE.Mesh[]; box: THREE.Box3}[] = [];
+  root.traverse((o) => {
+    if (!o.userData.contact || !o.visible) return;
+    const ms = meshesOf(o).filter((m) => !m.userData.rope);
+    if (!ms.length) return;
+    const box = boxOf(ms), sz = box.getSize(new THREE.Vector3());
+    // thin still things (floor plates, signs) are surfaces to stand or lean on, not bodies
+    if (!o.userData.contactMoving && Math.min(sz.x, sz.y, sz.z) < 0.03) return;
+    groups.push({name: o.userData.contact, moving: !!o.userData.contactMoving, attached: o.userData.contactAttached, ms, box});
+  });
+  const chars = groups.filter((g) => g.name === 'host' || g.name.startsWith('stove'));
+  const hits: [string, string, number][] = [];
+  for (let i = 0; i < groups.length; i++) {
+    for (let j = i + 1; j < groups.length; j++) {
+      const A = groups[i], B = groups[j];
+      if (!A.moving && !B.moving) continue;
+      const isChar = (g: typeof A) => g.name === 'host' || g.name.startsWith('stove');
+      if (!isChar(A) && !isChar(B) && !(A.moving && B.moving)) continue;   // props only matter against characters or each other while moving
+      if (A.attached || B.attached) { const att = A.attached ? A : B, other = A.attached ? B : A; if (isChar(other)) continue; }   // held / tied-on things touch their owner
+      if (!A.box.intersectsBox(B.box)) continue;
+      const n = insideCount(samplePts(A.ms), B.ms) + insideCount(samplePts(B.ms), A.ms);
+      if (n >= 2) hits.push([A.name, B.name, n]);
+    }
+  }
+  // ropes: the line of the rope (away from its two tied ends) must not run inside a character or a prop
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.userData.rope || !m.visible) return;
+    const path = (m.geometry as THREE.TubeGeometry).parameters?.path;
+    if (!path) return;
+    const pts = path.getSpacedPoints(60);
+    const a = pts[0], b = pts[pts.length - 1];
+    const mid = pts.filter((q) => q.distanceTo(a) > 0.16 && q.distanceTo(b) > 0.16);
+    for (const g of [...chars, ...groups.filter((x) => !chars.includes(x) && !x.attached)]) {
+      const n = insideCount(mid, g.ms);
+      if (n >= 2) hits.push(['rope', g.name, n]);
+    }
+  });
+  // nothing below the floor
+  // (measured on the surface points themselves: a box around a tipped or lying body reaches far below the real body)
+  for (const g of chars) {
+    if (g.box.min.y >= -0.04) continue;
+    let low = Infinity; for (const q of samplePts(g.ms, 400)) low = Math.min(low, q.y);
+    if (low < -0.04) hits.push([g.name, 'floor', Math.round(-low * 100)]);
+  }
+  const anchors: Record<string, number[]> = {};
+  root.traverse((o) => { if (o.userData.anchor) { const v = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld); anchors[o.userData.anchor] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; } });
+  const boxes: Record<string, number[]> = {};
+  for (const g of chars) boxes[g.name] = [...g.box.min.toArray(), ...g.box.max.toArray()].map((v) => +v.toFixed(3));
+  console.log('CONTACT ' + JSON.stringify({f: inkClock.f, hits, anchors, boxes}));
+};
+
+// a body never sinks into the floor: if any part of a character dips below y = 0 (a boot toe on a back-swung leg,
+// a head on a body lying down), the whole character is lifted just enough to rest on the floor
+const floorClamp = (root: THREE.Object3D | null) => {
+  if (!root) return;
+  root.traverse((g) => {
+    if (!g.userData.floorClamp) return;
+    g.position.y = 0; g.updateMatrixWorld(true);
+    let low = Infinity; const v = new THREE.Vector3();
+    for (const m of meshesOf(g)) {
+      if (m.userData.rope) continue;
+      const pos = m.geometry.getAttribute('position'); if (!pos) continue;
+      const step = Math.max(1, Math.floor(pos.count / 300));
+      for (let i = 0; i < pos.count; i += step) low = Math.min(low, v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).y);
+    }
+    if (low < 0 && low > -1) { g.position.y = -low; g.updateMatrixWorld(true); }
+  });
+};
+
 const Inked: React.FC<{p: InkProps; children: React.ReactNode}> = ({p, children}) => {
   const ref = useRef<THREE.Group>(null);
   const advance = useThree((s) => s.advance);
   const [h] = useState(() => delayRender('ink conversion', {timeoutInMilliseconds: 60000}));
   const convert = () => { if (ref.current) { if (p.pass && p.pass !== 'beauty') auxify(ref.current, p); else inkify(ref.current, p); } };
-  useFrame(() => { updateRopes(ref.current); convert(); });
+  useFrame(() => { floorClamp(ref.current); updateRopes(ref.current); convert(); if (p.contactCheck && ref.current) contactProbe(ref.current); });
   useEffect(() => {
     // the host model builds its parts over a few frames: convert once everything is mounted
     let n = 0;
     const tick = () => {
       if (n++ < 8) return requestAnimationFrame(tick);
-      updateRopes(ref.current); convert();
+      floorClamp(ref.current); updateRopes(ref.current); convert();
       advance(performance.now());
       continueRender(h);
     };
@@ -817,7 +970,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
   const ct = frame / (p.fps ?? 30);
   // characters move on their own clock (e.g. 12 drawings a second), the camera on every frame
   const vt = p.charFps ? Math.floor(ct * p.charFps + 1e-6) / p.charFps : ct;
-  inkClock.t = vt; inkClock.ct = ct;
+  inkClock.t = vt; inkClock.ct = ct; inkClock.f = frame;
   inkOpts.brush3d = !!p.brush3d;
   let host = p.host;
   let pitch = 0, lift = 0;
@@ -850,11 +1003,11 @@ export const InkScene: React.FC<InkProps> = (p) => {
         )}
         {!aux && <Backdrop sky={p.sky} />}
         <Inked p={p}>
-          {p.objects.map((o, i) => [o, i] as const).filter(([o]) => (!p.hideMoving || !(o.kind === 'rope' || o.kind === 'motes' || o.keys?.length || o.attach || o.dialKeys || o.vis)) && (!o.vis || (vt >= o.vis[0] && vt < o.vis[1]))).map(([o, i]) => <Obj key={i} o={o} />)}
+          {p.objects.map((o, i) => [o, i] as const).filter(([o]) => (!p.hideMoving || !(o.kind === 'rope' || o.kind === 'motes' || o.keys?.length || o.attach || o.dialKeys || o.vis)) && (!o.vis || (vt >= o.vis[0] && vt < o.vis[1]))).map(([o, i]) => <Obj key={i} o={o} idx={i} />)}
           {p.companion && <CompanionModel c={p.companion} />}
           {!p.hideMoving && <group userData={{charRoot: true}}>
-            {stoves.map((st, i) => <StoveModel key={i} c={st} />)}
-            {host && <group position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group>}
+            {stoves.map((st, i) => <group key={i} userData={{contact: `stove${i}`, contactMoving: true}}><StoveModel c={st} /></group>)}
+            {host && <group userData={{floorClamp: true}}><group userData={{contact: 'host', contactMoving: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
           </group>}
         </Inked>
         {!aux && p.fx !== false && <Fx replay={false} bloom={p.bloom ?? 0.45} threshold={1.0} vignette={p.bloom === 0 ? 0 : 0.28} replayVignette={0.3} hdr />}

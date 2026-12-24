@@ -270,7 +270,7 @@ export const ToonPilot: React.FC<{
       })}
       {/* head: helmet, stripe, ear pods, visor-face */}
       <group {...dec(headM)}>
-        <group position={[0, HEAD_R + 0.02, 0]} scale={design.head?.scale ?? [1, 1, 1]}>
+        <group position={[0, HEAD_R + 0.02, 0]} scale={design.head?.scale ?? [1, 1, 1]} userData={{anchor: 'head'}}>
           <mesh material={m.helmet} castShadow>
             <sphereGeometry args={[HEAD_R, 48, 36]} />
           </mesh>

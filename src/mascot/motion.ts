@@ -84,13 +84,16 @@ export type MotionConfig = {
   grip?: GripKey[];
   steps?: StepKey[];
   stance?: number; // half distance between the feet (m)
-  freeLegs?: boolean; // legs follow the poses (running, swimming in the air) instead of standing on the floor
+  freeLegs?: boolean | [number, number][]; // legs follow the poses (running, swimming in the air) instead of standing on the floor; or only within these time windows
   lever?: {at: [number, number, number]; len?: number; ready?: number; pulled?: number; height?: number};
 };
 export type World = {
   camAt: (vt: number) => {pos: THREE.Vector3; target: THREE.Vector3; fov: number};
   objAt?: (key: string, vt: number) => THREE.Vector3 | null;
 };
+
+// free legs everywhere, or only inside the given time windows (airborne, running, lying); feet planted (IK) otherwise
+const isFree = (cfg: {freeLegs?: boolean | [number, number][]}, t: number) => Array.isArray(cfg.freeLegs) ? cfg.freeLegs.some(([a, b]) => t >= a && t < b) : !!cfg.freeLegs;
 
 // per-joint timing offsets (s): negative = leads. Head leads, hands trail (overlap / follow-through)
 const DELAY: Partial<Record<JointName, number>> = {head: -0.05, pelvis: 0, spine: 0.0, shoulderL: 0.02, shoulderR: 0.02, elbowL: 0.07, elbowR: 0.07, hipL: 0, hipR: 0, kneeL: 0, kneeR: 0};
@@ -196,7 +199,7 @@ const gesture = (cfg: MotionConfig, t: number) => {
     return eul((A[0] + (B[0] - A[0]) * w) * D, (A[1] + (B[1] - A[1]) * w) * D, (A[2] + (B[2] - A[2]) * w) * D);
   };
   const legsBase = (usesBase(cfg, a.pose, 'legs') ? 1 - w : 0) + (usesBase(cfg, b.pose, 'legs') ? w : 0);
-  if (cfg.freeLegs) {
+  if (isFree(cfg, t)) {
     for (const j of ['hipL', 'hipR', 'kneeL', 'kneeR'] as JointName[]) {
       const {a, b, x} = keyBlend(cfg.keys, t - 0.03);
       out[j] = (q(a.pose) as Record<string, THREE.Quaternion>)[j].clone().slerp((q(b.pose) as Record<string, THREE.Quaternion>)[j], backInOut(x));
@@ -447,7 +450,7 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
   // ---- legs: feet planted (IK), soles flat, knees forward; clip foot motion (jumps, steps) when legs come from it
   for (const side of ['L', 'R'] as const) {
     const s = side === 'L' ? 1 : -1;
-    if (cfg.freeLegs && g.q.hipL) {
+    if (isFree(cfg, t) && g.q.hipL) {
       joints[side === 'L' ? 'hipL' : 'hipR'] = g.q[side === 'L' ? 'hipL' : 'hipR']!;
       joints[side === 'L' ? 'kneeL' : 'kneeR'] = g.q[side === 'L' ? 'kneeL' : 'kneeR']!;
       joints[side === 'L' ? 'ankleL' : 'ankleR'] = new THREE.Quaternion();
