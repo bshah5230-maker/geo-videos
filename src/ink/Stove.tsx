@@ -244,6 +244,9 @@ export const StoveModel: React.FC<{c: StoveChar}> = ({c}) => {
   };
   const es = d.eyes.size;
   const lid = Math.max(0, Math.min(0.9, f.lid ?? 0.25));
+  // eyes shut (upper lid nearly down and lower lid up): one solid iron lid over the whole eye, nothing shows through,
+  // and a curved crease (an upside-down U: a happy closed eye)
+  const shut = (f.lid ?? 0.25) + (f.low ?? 0) >= 1.3;
   const brow = f.brow ?? 0;
   const hs = d.handle.s ?? 1;
   const top = y0 + b.h + (d.extras?.top ? 0.03 : 0);
@@ -300,14 +303,18 @@ export const StoveModel: React.FC<{c: StoveChar}> = ({c}) => {
           {[-1, 1].map((s) => (
             <group key={s} {...eyeAt(s)}>
               <mesh scale={[1, 1.22, 0.4]}><sphereGeometry args={[es, 32, 22]} /><W c={d.eye} /></mesh>
-              <mesh userData={{ink: false}} position={[look[0] * es * 0.32, look[1] * es * 0.36 - es * 0.04, es * 0.36]} scale={[1, 1.18, 0.35]}><sphereGeometry args={[es * (0.42 + (f.pupil ?? 0.5) * 0.22), 22, 16]} /><W c={d.pupil} /></mesh>
-              <mesh userData={{ink: false}} position={[look[0] * es * 0.32 + es * 0.16, look[1] * es * 0.36 + es * 0.18, es * 0.45]}><sphereGeometry args={[es * 0.12, 10, 8]} /><meshBasicMaterial color="#ffffff" /></mesh>
-              {lid > 0.02 && (
+              {shut && <>
+                <mesh scale={[1.07, 1.29, 0.56]}><sphereGeometry args={[es, 32, 22]} /><W c={d.iron} /></mesh>
+                <mesh position={[0, -es * 0.28, es * 0.5]} rotation={[0, 0, 0]}><torusGeometry args={[es * 0.62, es * 0.075, 8, 28, Math.PI]} /><W c="#140d0a" /></mesh>
+              </>}
+              {!shut && <mesh userData={{ink: false}} position={[look[0] * es * 0.32, look[1] * es * 0.36 - es * 0.04, es * 0.36]} scale={[1, 1.18, 0.35]}><sphereGeometry args={[es * (0.42 + (f.pupil ?? 0.5) * 0.22), 22, 16]} /><W c={d.pupil} /></mesh>}
+              {!shut && <mesh userData={{ink: false}} position={[look[0] * es * 0.32 + es * 0.16, look[1] * es * 0.36 + es * 0.18, es * 0.45]}><sphereGeometry args={[es * 0.12, 10, 8]} /><meshBasicMaterial color="#ffffff" /></mesh>}
+              {!shut && lid > 0.02 && (
                 <group rotation={[0, 0, -s * brow * 0.8]}>
                   <mesh scale={[1.07, 1.29, 0.52]} rotation={[0.08, 0, 0]}><sphereGeometry args={[es, 32, 16, 0, Math.PI * 2, 0, Math.PI * lid]} /><W c={d.iron} /></mesh>
                 </group>
               )}
-              {(f.low ?? 0) > 0.02 && (
+              {!shut && (f.low ?? 0) > 0.02 && (
                 <mesh scale={[1.07, 1.29, 0.52]} rotation={[-0.08, 0, 0]}><sphereGeometry args={[es, 32, 16, 0, Math.PI * 2, Math.PI * (1 - (f.low ?? 0)), Math.PI * (f.low ?? 0)]} /><W c={d.iron} /></mesh>
               )}
               <mesh position={[0, es * 1.45 + (f.browY ?? 0), es * 0.2]} rotation={[0, 0, Math.PI / 2 - s * brow]} scale={[1, 1, 0.55]}><capsuleGeometry args={[es * 0.24 * (f.browW ?? 1), es * 1.35, 6, 12]} /><W c="#140d0a" /></mesh>

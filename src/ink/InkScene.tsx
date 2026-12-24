@@ -28,6 +28,7 @@ export type InkObj = {
   noContact?: boolean; shake?: number; lid?: number; // rope to a handle: radius of the lid edge it passes over (0 = straight) // effects (sparks, cracks, steam) are left out of the contact check
   via?: V3[]; // rope: passes over these points (e.g. thrown over a beam), pulled straight between them // sheet: how far the paper curls and how fast it flutters
   attach?: string; attachT?: number; attachOff?: V3; // held: follows a named anchor (e.g. 'handR') from attachT on
+  anchor?: string; // this object is a named anchor (e.g. the free end of a rope, moved by its keys)
   dialKeys?: {t: number; value: number; text: string}[]; // a dial that changes during the shot
   coil?: {at: V3; r?: number}; // rope: spare length lies coiled on the floor here, and pays out as the ends move apart
   motes?: {n: number; box: [V3, V3]; vel: V3; size?: number; seed?: number}; // kind 'motes': dust carried by the wind
@@ -385,7 +386,7 @@ const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
   let sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];
   if (o.keys?.some((k) => k.scale)) { const hs = o.keys!.filter((k) => k.scale); const [a, b, u] = seg(hs, inkClock.t); sc = lerpV(a.scale!, b.scale!, u); }
   const sz = o.size ?? [];
-  const ud = {paint: o.paint, ink: o.ink, inkGroup: o.group, crisp: o.crisp};
+  const ud = {paint: o.paint, ink: o.ink, inkGroup: o.group, crisp: o.crisp, ...(o.anchor ? {anchor: o.anchor} : {})};
   const body = (() => {
     switch (o.kind) {
       case 'box': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} /></mesh>;
@@ -906,7 +907,10 @@ const contactProbe = (root: THREE.Object3D) => {
     if (!path) return;
     const pts = path.getSpacedPoints(60);
     const a = pts[0], b = pts[pts.length - 1];
-    const mid = pts.filter((q) => q.distanceTo(a) > 0.16 && q.distanceTo(b) > 0.16);
+    // a hand may hold the rope anywhere along it (fingers round it): points inside a fist are a grip, not a pass-through
+    const hands: THREE.Vector3[] = [];
+    root.traverse((h) => { if (h.userData.anchor === 'handL' || h.userData.anchor === 'handR') hands.push(new THREE.Vector3().setFromMatrixPosition(h.matrixWorld)); });
+    const mid = pts.filter((q) => q.distanceTo(a) > 0.16 && q.distanceTo(b) > 0.16 && !hands.some((h) => h.distanceTo(q) < 0.11));
     for (const g of [...chars, ...groups.filter((x) => !chars.includes(x) && !x.attached)]) {
       const n = insideCount(mid, g.ms);
       if (n >= 2) hits.push(['rope', g.name, n]);
