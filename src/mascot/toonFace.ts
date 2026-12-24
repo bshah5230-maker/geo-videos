@@ -114,10 +114,10 @@ export const drawFace = (g: CanvasRenderingContext2D, f: FaceParams, opt: {ink: 
       const rot = (opt.t ?? 0) * 2.2 * (i ? -1 : 1);
       g.lineCap = 'round';
       g.strokeStyle = ink;
-      g.lineWidth = 10;
+      g.lineWidth = 13;
       g.beginPath();
       for (let a = 0; a < Math.PI * 5; a += 0.08) {
-        const r = 6 + a * 4.6;
+        const r = 8 + a * 5.8;
         const px = x + Math.cos(a + rot) * r;
         const py = EY + Math.sin(a + rot) * r * 0.95;
         if (a === 0) g.moveTo(px, py);
