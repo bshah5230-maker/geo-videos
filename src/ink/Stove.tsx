@@ -73,9 +73,10 @@ const fireTex = (col: string, amount: number, round: boolean, seed: number, mood
   tex(512, 512, seed, (g, rnd) => {
     const c = new THREE.Color(col);
     const hot = `#${c.clone().lerp(new THREE.Color('#fff2b0'), 0.55).getHexString()}`;
-    const deep = `#${c.clone().multiplyScalar(0.35).getHexString()}`;
+    const k = amount < 0.5 ? 0.12 + 1.76 * amount : 1;   // a dying fire: the chamber and the coals go dark too (no change at 0.5 and above)
+    const deep = `#${c.clone().multiplyScalar(0.35 * k).getHexString()}`;
     const bg = g.createRadialGradient(256, 330, 20, 256, 300, 360);
-    bg.addColorStop(0, `#${c.clone().multiplyScalar(0.8).getHexString()}`); bg.addColorStop(0.6, deep); bg.addColorStop(1, '#1a0c06');
+    bg.addColorStop(0, `#${c.clone().multiplyScalar(0.8 * k).getHexString()}`); bg.addColorStop(0.6, deep); bg.addColorStop(1, '#1a0c06');
     g.fillStyle = bg; g.fillRect(0, 0, 512, 512);
     if (round) {
       // no gravity: hot gas does not rise, so the flame becomes a soft ball around the fuel, blue at its rim
@@ -94,7 +95,7 @@ const fireTex = (col: string, amount: number, round: boolean, seed: number, mood
       const x = 70 + rnd() * 372, y = 420 + rnd() * 70, r = 16 + rnd() * 24;
       g.fillStyle = rnd() < 0.5 ? '#3a1408' : '#5a2210';
       g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = hot; g.globalAlpha = 0.5 + rnd() * 0.5;
+      g.fillStyle = hot; g.globalAlpha = (0.5 + rnd() * 0.5) * k;
       g.beginPath(); g.ellipse(x, y - r * 0.2, r * 0.45, r * 0.25, 0, 0, Math.PI * 2); g.fill();
       g.globalAlpha = 1;
     }
