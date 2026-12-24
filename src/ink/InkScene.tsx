@@ -63,7 +63,7 @@ export type InkProps = {
   hideMoving?: boolean; fx?: boolean;
   frameMap?: number[];
   contactCheck?: boolean; // log every frame where characters, ropes or moving props go inside each other // render only these frames of the shot, in order (skip frames that would repeat)
-  hostPath?: {t: number; at: V3; yaw?: number; pitch?: number; lift?: number}[];
+  hostPath?: {t: number; at: V3; yaw?: number; pitch?: number; lift?: number; lin?: boolean}[];
   stoveKeys?: {t: number; at?: V3; rot?: V3; face?: Partial<StoveFace>}[]; outline?: boolean; tones?: number[]; depthRange?: [number, number];
 };
 
@@ -614,7 +614,7 @@ const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
     const h = new THREE.Vector2(c.x + r - b.x, c.z - b.z); const R = o.lid ?? 0.36;
     if (h.length() > R + 0.1) {
       h.normalize();
-      pts.push(new THREE.Vector3(b.x + h.x * R * 0.6, b.y + 0.05, b.z + h.y * R * 0.6), new THREE.Vector3(b.x + h.x * R, b.y - 0.02, b.z + h.y * R),
+      pts.push(new THREE.Vector3(b.x + h.x * R * 0.55, b.y - 0.02, b.z + h.y * R * 0.55), new THREE.Vector3(b.x + h.x * R, b.y - 0.06, b.z + h.y * R),
                new THREE.Vector3(b.x + h.x * (R + 0.04), 0.3, b.z + h.y * (R + 0.04)), new THREE.Vector3(b.x + h.x * (R + 0.08), 0.03, b.z + h.y * (R + 0.08)));
     } else { const bm = b.clone().lerp(new THREE.Vector3(c.x + r, 0.02, c.z), 0.6); bm.y = Math.max(0.03, bm.y - 0.12); pts.push(bm); }
     pts.push(new THREE.Vector3(c.x + r, 0.02, c.z));
@@ -930,7 +930,7 @@ const contactProbe = (root: THREE.Object3D) => {
   console.log('CONTACT ' + JSON.stringify({f: inkClock.f, hits, anchors, boxes}));
 };
 
-// a body never sinks into the floor: if any part of a character dips below y = 0 (a boot toe on a back-swung leg,
+// a body never sinks into the floor: if any part of a character (or the stove, when he tips) dips below y = 0 (a boot toe on a back-swung leg,
 // a head on a body lying down), the whole character is lifted just enough to rest on the floor
 const floorClamp = (root: THREE.Object3D | null) => {
   if (!root) return;
@@ -984,7 +984,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
     const yaw = hy.length ? (() => { const [a, b, u] = seg(hy, vt); return lerpN(a.yaw!, b.yaw!, sm(u)); })() : host.yaw;
     host = {...host, at, yaw};
     const hp = p.hostPath.filter((k) => k.pitch !== undefined);
-    if (hp.length) { const [a, b, u] = seg(hp, vt); pitch = lerpN(a.pitch!, b.pitch!, sm(u)); }
+    if (hp.length) { const [a, b, u] = seg(hp, vt); pitch = lerpN(a.pitch!, b.pitch!, b.lin ? u : sm(u)); }   // lin: steady spin (tumbling)
     const hl = p.hostPath.filter((k) => k.lift !== undefined);
     if (hl.length) { const [a, b, u] = seg(hl, vt); lift = lerpN(a.lift!, b.lift!, sm(u)); }
   }
@@ -1010,7 +1010,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
           {p.objects.map((o, i) => [o, i] as const).filter(([o]) => (!p.hideMoving || !(o.kind === 'rope' || o.kind === 'motes' || o.keys?.length || o.attach || o.dialKeys || o.vis)) && (!o.vis || (vt >= o.vis[0] && vt < o.vis[1]))).map(([o, i]) => <Obj key={i} o={o} idx={i} />)}
           {p.companion && <CompanionModel c={p.companion} />}
           {!p.hideMoving && <group userData={{charRoot: true}}>
-            {stoves.map((st, i) => <group key={i} userData={{contact: `stove${i}`, contactMoving: true}}><StoveModel c={st} /></group>)}
+            {stoves.map((st, i) => <group key={i} userData={{floorClamp: true}}><group userData={{contact: `stove${i}`, contactMoving: true}}><StoveModel c={st} /></group></group>)}
             {host && <group userData={{floorClamp: true}}><group userData={{contact: 'host', contactMoving: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
           </group>}
         </Inked>
