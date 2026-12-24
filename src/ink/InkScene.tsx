@@ -25,7 +25,7 @@ export type InkObj = {
   keys?: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; // animated objects (character clock)
   bend?: number; flutter?: number;
   vis?: [number, number]; // only there between these times (character clock)
-  noContact?: boolean; shake?: number; lid?: number; // rope to a handle: radius of the lid edge it passes over (0 = straight) // effects (sparks, cracks, steam) are left out of the contact check
+  noContact?: boolean; shake?: number; wind?: number; lid?: number; // rope to a handle: radius of the lid edge it passes over (0 = straight) // effects (sparks, cracks, steam) are left out of the contact check
   via?: V3[]; // rope: passes over these points (e.g. thrown over a beam), pulled straight between them // sheet: how far the paper curls and how fast it flutters
   attach?: string; attachT?: number; attachOff?: V3; // held: follows a named anchor (e.g. 'handR') from attachT on
   anchor?: string; // this object is a named anchor (e.g. the free end of a rope, moved by its keys)
@@ -589,7 +589,30 @@ const findAnchor = (root: THREE.Object3D, name: string) => {
 // rope between two anchors, rebuilt every frame: slack (droops, lies on the floor) while shorter than its length,
 // straight when pulled tight; after the snap it shivers and settles
 export const inkClock = {t: 0, ct: 0, f: 0};
-const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
+const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number): THREE.TubeGeometry => {
+  const g = ropeGeo0(o, a, b, t);
+  const w = o.wind ?? 0;
+  if (!w) return g;
+  // wind: waves run along the rope (fixed at both ends), sideways and up; the wavelength shortens and the waves whip
+  // faster where the rope is slack; a taut rope (len 0) only shivers
+  const path = (g.parameters as {path: THREE.Curve<THREE.Vector3>}).path;
+  const pts = path.getSpacedPoints(90); const n = pts.length - 1;
+  const ax = new THREE.Vector3().subVectors(pts[n], pts[0]); const L = Math.max(0.3, ax.length()); ax.normalize();
+  const s1 = new THREE.Vector3().crossVectors(ax, Math.abs(ax.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
+  const s2 = new THREE.Vector3().crossVectors(ax, s1).normalize();
+  const ct = inkClock.ct;
+  const out = pts.map((q, i) => {
+    const u = i / n, env = Math.sin(Math.PI * u) * (0.35 + 0.65 * u);   // the free end (a) side moves most
+    const k = (2 * Math.PI) / Math.max(0.6, Math.min(2.2, L * 0.45));
+    const d = u * L;
+    const o1 = Math.sin(k * d - ct * 7.5) * 0.6 + Math.sin(k * 2.3 * d - ct * 13) * 0.25;
+    const o2 = Math.cos(k * 0.8 * d - ct * 5.5) * 0.45 + Math.sin(k * 3.1 * d + ct * 9) * 0.15;
+    return q.clone().addScaledVector(s1, o1 * w * env).addScaledVector(s2, o2 * w * env);
+  });
+  g.dispose();
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(out, false, 'centripetal'), 160, o.size?.[0] ?? 0.018, 10, false);
+};
+const ropeGeo0 = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
   if (o.via?.length) {
     // a rope under strain trembles: small fast sideways shivers along its free spans (camera clock, so every frame moves)
     const sh = o.shake ?? 0, ct = inkClock.ct;
@@ -618,12 +641,18 @@ const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number) => {
                new THREE.Vector3(b.x + h.x * (R + 0.04), 0.3, b.z + h.y * (R + 0.04)), new THREE.Vector3(b.x + h.x * (R + 0.08), 0.03, b.z + h.y * (R + 0.08)));
     } else { const bm = b.clone().lerp(new THREE.Vector3(c.x + r, 0.02, c.z), 0.6); bm.y = Math.max(0.03, bm.y - 0.12); pts.push(bm); }
     pts.push(new THREE.Vector3(c.x + r, 0.02, c.z));
+    // loose, messy loops: each turn its own size and centre, flopped over the last one (not a neat spring)
     const turns = spare / (2 * Math.PI * r);
-    const nSeg = Math.max(2, Math.ceil(turns * 18));
+    const nSeg = Math.max(2, Math.ceil(turns * 22));
+    let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const loops = Array.from({length: Math.ceil(turns) + 1}, () => ({r: r * (0.6 + 0.8 * rnd()), dx: (rnd() - 0.5) * r * 1.1, dz: (rnd() - 0.5) * r * 1.1, sq: 0.7 + 0.5 * rnd()}));
     for (let i = 1; i <= nSeg && spare > 0; i++) {
-      const u = i / nSeg, ang = u * turns * Math.PI * 2;
-      const rr = r * (1 - 0.12 * Math.floor(u * turns) / Math.max(1, turns));
-      pts.push(new THREE.Vector3(c.x + Math.cos(ang) * rr, 0.02 + 0.022 * Math.floor(u * turns), c.z + Math.sin(ang) * rr));
+      const u = i / nSeg, tu = u * turns, li = Math.floor(tu), fr = tu - li, ang = tu * Math.PI * 2;
+      const A = loops[li], B = loops[Math.min(loops.length - 1, li + 1)], e = fr * fr * (3 - 2 * fr);
+      const rr = A.r + (B.r - A.r) * e, cx = c.x + A.dx + (B.dx - A.dx) * e, cz = c.z + A.dz + (B.dz - A.dz) * e, sq = A.sq + (B.sq - A.sq) * e;
+      const yy = 0.02 + 0.03 * Math.max(0, Math.sin(ang * 0.5 + li)) * (li % 2 ? 1 : 0.4);   // loops ride over each other
+      pts.push(new THREE.Vector3(cx + Math.cos(ang) * rr, yy, cz + Math.sin(ang) * rr * sq));
     }
     const last = pts[pts.length - 1];
     const am = last.clone().lerp(a, 0.35); am.y = Math.max(am.y, 0.04); pts.push(am);

@@ -107,7 +107,8 @@ export const ToonPilot: React.FC<{
     ag.roundRect(70, 40, FACE_W - 140, FACE_H - 70, 210);
     ag.fill();
     const at = new THREE.CanvasTexture(ac);
-    const mat = new THREE.MeshPhysicalMaterial({color: design.visor, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: design.faceGlow ?? 1.25, alphaMap: at, transparent: true, alphaTest: 0.5});
+    const gl = (design as {visorGloss?: number}).visorGloss ?? 1;   // 1 = glossy visor; lower = less glare over the face
+    const mat = new THREE.MeshPhysicalMaterial({color: design.visor, roughness: 0.12 + (1 - gl) * 0.55, clearcoat: gl, clearcoatRoughness: 0.05 + (1 - gl) * 0.5, emissive: new THREE.Color('#ffffff'), emissiveMap: t, emissiveIntensity: design.faceGlow ?? 1.25, alphaMap: at, transparent: true, alphaTest: 0.5});
     // the rim: same outline, slightly larger, in the accent colour
     const rc = document.createElement('canvas');
     rc.width = FACE_W;

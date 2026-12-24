@@ -49,6 +49,8 @@ export const EXPRESSIONS: Record<string, Partial<FaceParams>> = {
   panic: {open: 1.45, pupil: 0.42, browY: 14, browL: -20, browR: -20, mouth: 'o', mopen: 0.8, mw: 0.7},
   scared: {open: 1.25, pupil: 0.6, browY: 22, browL: -24, browR: -24, mouth: 'wobble', mw: 0.8, mcurve: -0.6},
   scaredSad: {open: 1.18, pupil: 0.62, browY: 18, browL: -28, browR: -28, mouth: 'pout', mw: 0.65, mcurve: -1},
+  // effort: brows pushed up and together, eyes narrowed, teeth gritted (not angry)
+  strain: {open: 0.92, pupil: 0.85, lidL: 0.28, lidR: 0.28, browY: 8, browL: -16, browR: -16, mouth: 'teeth', mw: 0.95, mcurve: -0.15, mopen: 0.35},
   sad: {open: 1.0, pupil: 0.9, lidL: 0.22, lidR: 0.22, browY: 12, browL: -26, browR: -26, mouth: 'pout', mw: 0.7, mcurve: -0.9},
 };
 
@@ -108,14 +110,16 @@ export const drawFace = (g: CanvasRenderingContext2D, f: FaceParams, opt: {ink: 
       return;
     }
     if (f.eye === 'spiral') {
+      // two big clear spirals: wide spacing, a dark gap between the turns so they never melt into a blob
+      const rot = (opt.t ?? 0) * 2.2 * (i ? -1 : 1);
+      g.lineCap = 'round';
       g.strokeStyle = ink;
-      g.lineWidth = 12;
+      g.lineWidth = 10;
       g.beginPath();
-      const rot = (opt.t ?? 0) * 6 * (i ? -1 : 1);
-      for (let a = 0; a < Math.PI * 7; a += 0.15) {
-        const r = 4 + a * 3.6;
+      for (let a = 0; a < Math.PI * 5; a += 0.08) {
+        const r = 6 + a * 4.6;
         const px = x + Math.cos(a + rot) * r;
-        const py = EY + Math.sin(a + rot) * r;
+        const py = EY + Math.sin(a + rot) * r * 0.95;
         if (a === 0) g.moveTo(px, py);
         else g.lineTo(px, py);
       }
