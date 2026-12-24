@@ -38,6 +38,7 @@ const Mitten: React.FC<{shape: HandShape; side: 1 | -1; mat: THREE.Material}> = 
   const fist = shape === 'fist' || shape === 'point' || shape === 'thumb';
   return (
     <group>
+      <group position={[0, -0.075, 0.0]} userData={{anchor: side === 1 ? 'handL' : 'handR'}} />
       <mesh material={mat} position={[0, -0.075, 0]} scale={fist ? [1, 0.95, 0.95] : [1.05, 1.25, 0.62]} castShadow>
         <sphereGeometry args={[0.075, 20, 16]} />
       </mesh>
@@ -226,7 +227,10 @@ export const ToonPilot: React.FC<{
         <mesh material={m.dark} position={[0, 0.0, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.172, 0.028, 10, 40]} />
         </mesh>
-        <mesh material={m.strap} position={[0, 0.0, 0.198]}>
+        {/* tie points on the sides of the belt (left = +x) */}
+        <group position={[0.188, 0, 0.02]} userData={{anchor: 'beltL'}} />
+        <group position={[-0.188, 0, 0.02]} userData={{anchor: 'beltR'}} />
+        <mesh material={m.strap} position={[0, 0.0, 0.198]} userData={{anchor: 'belt'}}>
           <boxGeometry args={[0.07, 0.05, 0.02]} />
         </mesh>
         {/* X-harness, front and back: straps follow the curved torso */}

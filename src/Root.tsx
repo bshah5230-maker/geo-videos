@@ -13,6 +13,7 @@ import {PredictPhysics, calculatePredictMetadata} from './puzzles/PredictPhysics
 import {PilotStill, calculatePilotMetadata, type PilotStillProps} from './mascot/PilotStill';
 import {HostClip, calculateHostClipMetadata, type HostClipProps} from './mascot/HostClip';
 import {RaceShow, calculateRaceMetadata, type RaceProps} from './race/RaceShow';
+import {InkScene, calculateInkMetadata, type InkProps} from './ink/InkScene';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -89,6 +90,17 @@ export const Root: React.FC = () => (
       width={1920}
       height={1080}
       defaultProps={{w: 1920, h: 1080, seconds: 1, look: {concrete: '#123c40', groove: '#041416', steel: '#1d3436', floor: '#0a2326', strip: '#ffb02e', beam: '#ffd08a', key: '#fff0dc', rim: '#ffb35c', haze: '#06191c'}, ramp: {len: 4, angle: 20, laneW: 0.6, runout: 1.2, lanes: [{z: -0.45}, {z: 0.45}], gateX: 0.32}, release: 0.2, racers: [], shots: [{t: 0, pos: [3, 1.5, 4], target: [2, 0.6, 0], fov: 40}], cards: []} as RaceProps}
+    />
+    {/* InkScene: hand-drawn ink look (cel shading, wobbly ink outlines, painted surfaces) for any props-built scene */}
+    <Composition
+      id="InkScene"
+      component={InkScene}
+      calculateMetadata={calculateInkMetadata}
+      durationInFrames={30}
+      fps={30}
+      width={1920}
+      height={1080}
+      defaultProps={{w: 1920, h: 1080, cam: {pos: [0, 1.5, 5], target: [0, 1, 0], fov: 40}, sky: {top: '#9fd0ff', bottom: '#fff4dd', strokes: ['#ffffff']}, ambient: {sky: '#ffffff', ground: '#888888', i: 1}, lights: [{kind: 'dir', pos: [3, 6, 4], color: '#ffffff', i: 2}], objects: []} as InkProps}
     />
     {/* HostClip: short motion tests of the host rig (design + keys passed in as props) */}
     <Composition

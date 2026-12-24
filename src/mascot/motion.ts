@@ -84,6 +84,7 @@ export type MotionConfig = {
   grip?: GripKey[];
   steps?: StepKey[];
   stance?: number; // half distance between the feet (m)
+  freeLegs?: boolean; // legs follow the poses (running, swimming in the air) instead of standing on the floor
   lever?: {at: [number, number, number]; len?: number; ready?: number; pulled?: number; height?: number};
 };
 export type World = {
@@ -195,6 +196,12 @@ const gesture = (cfg: MotionConfig, t: number) => {
     return eul((A[0] + (B[0] - A[0]) * w) * D, (A[1] + (B[1] - A[1]) * w) * D, (A[2] + (B[2] - A[2]) * w) * D);
   };
   const legsBase = (usesBase(cfg, a.pose, 'legs') ? 1 - w : 0) + (usesBase(cfg, b.pose, 'legs') ? w : 0);
+  if (cfg.freeLegs) {
+    for (const j of ['hipL', 'hipR', 'kneeL', 'kneeR'] as JointName[]) {
+      const {a, b, x} = keyBlend(cfg.keys, t - 0.03);
+      out[j] = (q(a.pose) as Record<string, THREE.Quaternion>)[j].clone().slerp((q(b.pose) as Record<string, THREE.Quaternion>)[j], backInOut(x));
+    }
+  }
   return {q: out, pa, pb, w, crouch, lever, face, thumbs, shrug, hop, squash, hands, wristL: wr('armL'), wristR: wr('armR'), legsBase};
 };
 const extrap = (qa: THREE.Quaternion, qb: THREE.Quaternion, w: number) => {
@@ -440,6 +447,12 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
   // ---- legs: feet planted (IK), soles flat, knees forward; clip foot motion (jumps, steps) when legs come from it
   for (const side of ['L', 'R'] as const) {
     const s = side === 'L' ? 1 : -1;
+    if (cfg.freeLegs && g.q.hipL) {
+      joints[side === 'L' ? 'hipL' : 'hipR'] = g.q[side === 'L' ? 'hipL' : 'hipR']!;
+      joints[side === 'L' ? 'kneeL' : 'kneeR'] = g.q[side === 'L' ? 'kneeL' : 'kneeR']!;
+      joints[side === 'L' ? 'ankleL' : 'ankleR'] = new THREE.Quaternion();
+      continue;
+    }
     const hip = new THREE.Vector3(Rg.hipX * s, 0, 0).applyMatrix4(pelvisW);
     const f = st.feet[side];
     const fo = base && ref ? base.foot[side].clone().sub(ref.foot[side]).multiplyScalar(g.legsBase) : new THREE.Vector3();

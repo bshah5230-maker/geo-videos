@@ -1,0 +1,130 @@
+name: Render ink shots (parallel)
+
+# Actions tab → "Render ink shots (parallel)" → Run workflow → enter the path of a shot manifest
+# inside the PRIVATE video-stories repo. The manifest lists the shots:
+#   {"id": "name", "fps": 24, "audio": "path/to/mix.wav",
+#    "shots": [{"props": "path/shot1.json", "frames": "0-47", "ink": "path/ink_{:04d}.json", "mode": "full"}, ...]}
+# Paths are relative to the manifest's folder. mode: "full" (camera moves) or "locked" (camera still: this
+# shot's background is rendered once and only what moves is re-rendered; nothing is shared between shots).
+#
+# One runner per shot, all at the same time. Like the puzzle workflow: everything passed between jobs is
+# encrypted (ARTIFACT_KEY or STORIES_TOKEN), logs never print story text, and the finished video is published
+# only as a release in the private repo.
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: 'Shot manifest inside video-stories'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-ink-${{ inputs.manifest }}
+  cancel-in-progress: false
+
+env:
+  MAN: ${{ inputs.manifest }}
+  KEY: ${{ secrets.ARTIFACT_KEY || secrets.STORIES_TOKEN }}
+
+jobs:
+  plan:
+    if: github.repository == 'bshah5230-maker/geo-videos' && github.event_name == 'workflow_dispatch' && github.actor == 'bshah5230-maker'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Fetch the manifest from the private repo
+        uses: actions/checkout@v4
+        with:
+          repository: bshah5230-maker/video-stories
+          token: ${{ secrets.STORIES_TOKEN }}
+          path: _stories
+      - name: Check the path and list the shots
+        id: plan
+        run: |
+          case "$MAN" in *..*|/*) echo "bad path"; exit 1;; esac
+          echo "$MAN" | grep -Eq '^[A-Za-z0-9._/-]+\.json$' || { echo "bad path"; exit 1; }
+          echo "matrix=$(jq -c '[range(0; .shots | length)]' "_stories/$MAN")" >> "$GITHUB_OUTPUT"
+
+  shot:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: true
+      max-parallel: 20
+      matrix:
+        shot: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the shot files from the private repo
+        uses: actions/checkout@v4
+        with:
+          repository: bshah5230-maker/video-stories
+          token: ${{ secrets.STORIES_TOKEN }}
+          path: _stories
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q numpy opencv-contrib-python-headless
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: npx remotion browser ensure
+      - run: npx remotion bundle src/index.ts --out-dir /tmp/bundle --log=error
+      - name: Render shot ${{ matrix.shot }}
+        run: |
+          dir=$(dirname "_stories/$MAN")
+          s=$(jq -c ".shots[${{ matrix.shot }}]" "_stories/$MAN")
+          props="$dir/$(echo "$s" | jq -r .props)"; ink="$dir/$(echo "$s" | jq -r .ink)"
+          frames=$(echo "$s" | jq -r .frames); mode=$(echo "$s" | jq -r '.mode // "full"')
+          python3 tools/ink2d/fastshot.py --bundle /tmp/bundle --props "$props" --frames "$frames" --ink "$ink" --out /tmp/out --mode "$mode" > /tmp/timing.txt
+          a=${frames%-*}
+          ffmpeg -hide_banner -loglevel error -framerate "$(jq -r '.fps // 24' "_stories/$MAN")" -start_number "$a" -i /tmp/out/f_%04d.png -c:v libx264 -preset veryfast -crf 12 -pix_fmt yuv420p /tmp/shot.mp4
+          tail -c 600 /tmp/timing.txt | grep -o '"per_frame_s": [0-9.]*' || true
+      - name: Encrypt
+        run: openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:KEY -in /tmp/shot.mp4 -out "shot_$(printf %03d ${{ matrix.shot }}).enc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shot-${{ matrix.shot }}
+          path: shot_*.enc
+          retention-days: 1
+
+  finalize:
+    needs: [plan, shot]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Fetch the manifest and sound from the private repo
+        uses: actions/checkout@v4
+        with:
+          repository: bshah5230-maker/video-stories
+          token: ${{ secrets.STORIES_TOKEN }}
+          path: _stories
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'shot-*'
+          merge-multiple: true
+      - name: Join the shots, add the sound
+        run: |
+          for f in shot_*.enc; do openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KEY -in "$f" -out "${f%.enc}.mp4"; done
+          ls shot_*.mp4 | sort | sed "s/^/file '/; s/$/'/" > list.txt
+          ffmpeg -hide_banner -loglevel error -f concat -safe 0 -i list.txt -c copy joined.mp4
+          id=$(jq -r .id "_stories/$MAN"); dir=$(dirname "_stories/$MAN"); au=$(jq -r '.audio // empty' "_stories/$MAN")
+          if [ -n "$au" ]; then
+            ffmpeg -hide_banner -loglevel error -i joined.mp4 -i "$dir/$au" -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k -shortest "$id.mp4"
+          else mv joined.mp4 "$id.mp4"; fi
+          echo "ID=$id" >> "$GITHUB_ENV"
+      - name: Publish the video to the private repo (release)
+        env:
+          GH_TOKEN: ${{ secrets.STORIES_TOKEN }}
+        run: |
+          tag="ink-${ID}-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" "$ID.mp4" --repo bshah5230-maker/video-stories --title "$tag" --notes "Rendered by geo-videos run ${GITHUB_RUN_ID}."

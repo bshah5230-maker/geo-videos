@@ -45,6 +45,11 @@ export const EXPRESSIONS: Record<string, Partial<FaceParams>> = {
   delighted: {open: 1.12, pupil: 1.05, browY: 16, browL: -4, browR: -4, mouth: 'grin', mopen: 0.7, mw: 1.15, mcurve: 1},
   suspense: {open: 1.28, pupil: 0.85, browY: 20, browL: -6, browR: -6, mouth: 'flat', mw: 0.5, mcurve: -0.05},
   think: {lidL: 0.2, lidR: 0.2, browRaise: [24, 0], mouth: 'flat', mw: 0.7, mx: -14},
+  // film expressions: no marks or drops, the eyes, brows and mouth carry it
+  panic: {open: 1.45, pupil: 0.42, browY: 14, browL: -20, browR: -20, mouth: 'o', mopen: 0.8, mw: 0.7},
+  scared: {open: 1.25, pupil: 0.6, browY: 22, browL: -24, browR: -24, mouth: 'wobble', mw: 0.8, mcurve: -0.6},
+  scaredSad: {open: 1.18, pupil: 0.62, browY: 18, browL: -28, browR: -28, mouth: 'pout', mw: 0.65, mcurve: -1},
+  sad: {open: 1.0, pupil: 0.9, lidL: 0.22, lidR: 0.22, browY: 12, browL: -26, browR: -26, mouth: 'pout', mw: 0.7, mcurve: -0.9},
 };
 
 export const faceOf = (name: string): FaceParams => ({...FACE0, ...(EXPRESSIONS[name] ?? EXPRESSIONS.neutral)});
