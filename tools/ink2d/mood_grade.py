@@ -9,7 +9,7 @@ import argparse, json, os, cv2, numpy as np
 
 LUMW = np.array([0.0722, 0.7152, 0.2126], np.float32)   # B, G, R
 
-def colour_lock(o, alb):
+def colour_lock(o, alb, floor=0.0, tintk=1.0):   # floor: the locked colour never drops below this share of its own brightness (no grey shade on a pale colour)
     a = alb.astype(np.float32) / 255.0; f = o.astype(np.float32) / 255.0
     m = (a.max(2) > 0.03).astype(np.uint8)
     if not m.any(): return o, None
@@ -21,10 +21,10 @@ def colour_lock(o, alb):
     am = a.max(2, keepdims=True) + 1e-4
     v = am * s; k0, top = 0.5, 0.94
     vk = np.where(v < k0, v, k0 + (top - k0) * (1 - np.exp(-(v - k0) / (top - k0))))
-    sc = vk / am
+    sc = np.maximum(vk / am, floor)
     tint = f / np.maximum(lf, 1e-4) * la                             # the light's colour cast at the albedo's brightness
     sat_a = (am - a.min(2, keepdims=True)) / am                      # pale parts (the pearl) take more of the warm light
-    tw = 0.25 + 0.25 * (1 - np.clip(sat_a * 2, 0, 1))
+    tw = (0.25 + 0.25 * (1 - np.clip(sat_a * 2, 0, 1))) * tintk   # tintk < 1: less of the light's colour on the locked colours
     lock = (a * (1 - tw) + tint * tw) * sc
     out = f * (1 - w) + np.clip(lock, 0, 1) * w
     return (np.clip(out, 0, 1) * 255).astype(np.uint8), (m > 0)
@@ -49,7 +49,7 @@ def lut_for(g, neutral=False):
 SATL = np.clip(np.arange(256) * 0.86, 0, 255).astype(np.uint8)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--dir'); ap.add_argument('--frames'); ap.add_argument('--mood', type=str)   # target mean brightness; 'N,neutral' = daylight: no warm cast, no desaturation
+    ap = argparse.ArgumentParser(); ap.add_argument('--dir'); ap.add_argument('--frames'); ap.add_argument('--mood', type=str); ap.add_argument('--lockfloor', type=float, default=0.0); ap.add_argument('--locktint', type=float, default=1.0)   # target mean brightness; 'N,neutral' = daylight: no warm cast, no desaturation
     a = ap.parse_args(); mp = str(a.mood).split(','); a.mood = float(mp[0]); NEU = 'neutral' in mp[1:]; f0, f1 = (int(v) for v in a.frames.split('-'))
     paths = [f'{a.dir}/f_{f:04d}.png' for f in range(f0, f1 + 1)]
     sample = np.vstack([cv2.resize(cv2.imread(p), (480, 270), interpolation=cv2.INTER_AREA) for p in paths[::4]])
@@ -68,7 +68,7 @@ def main():
         if os.path.exists(ap):
             alb = cv2.imread(ap)
             if alb.shape[:2] != o.shape[:2]: alb = cv2.resize(alb, (o.shape[1], o.shape[0]), interpolation=cv2.INTER_NEAREST)
-            o, mk = colour_lock(o, alb); st = colour_stats(o, alb, mk)
+            o, mk = colour_lock(o, alb, a.lockfloor, a.locktint); st = colour_stats(o, alb, mk)
             if st: rep[f] = st
         cv2.imwrite(p, o)
     print(f'gain {g:.2f} mean {m:.1f}')

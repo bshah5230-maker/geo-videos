@@ -13,8 +13,9 @@ import {StoveModel, type StoveChar, type StoveFace} from './Stove';
 
 type V3 = [number, number, number];
 export type InkObj = {
-  kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'sign' | 'rope' | 'beam' | 'lever' | 'spark' | 'flame' | 'cutwall'
-    | 'tube' | 'window' | 'stairs' | 'wheel' | 'quad' | 'slab' | 'motes' | 'sheet';
+  kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'sign' | 'rope' | 'beam' | 'lever' | 'spark' | 'flame' | 'rock' | 'cutwall'
+    | 'tube' | 'window' | 'stairs' | 'wheel' | 'quad' | 'slab' | 'motes' | 'sheet'
+    | 'tufts';
   pos?: V3; rot?: V3; scale?: V3 | number; color?: string; glow?: number; paint?: boolean; ink?: boolean; opacity?: number;
   tex?: TexKind; rep?: [number, number]; // surface wear texture and how often it repeats
   from?: string; to?: string; sag?: number; len?: number; snapT?: number; // rope between two named anchors ('beltL', 'handle'); len = rope length (slack below it), snapT = when it snaps tight
@@ -31,7 +32,14 @@ export type InkObj = {
   anchor?: string; // this object is a named anchor (e.g. the free end of a rope, moved by its keys)
   dialKeys?: {t: number; value: number; text: string}[]; // a dial that changes during the shot
   coil?: {at: V3; r?: number}; // rope: spare length lies coiled on the floor here, and pays out as the ends move apart
-  seed?: number; // flame: which ragged shape
+  seed?: number; // flame: which ragged shape; rock: which lumps
+  arc?: number[]; // sphere: only this slice (phiStart, phiLength[, thetaStart, thetaLength]), e.g. one half of a ball, a cap or a bowl (seen from both sides); size [r, widthSegs, heightSegs]
+  rough?: number; // material roughness (0 shiny .. 1 matte)
+  flat?: boolean; // rock: faceted
+  tufts?: {n: number; h: number; w?: number; ball: [number, number, number, number]; area: [number, number, number, number]; colors: string[]; seed?: number; lean?: number;
+           avoid?: [number, number, number][]; heads?: {every: number; r: number; colors: string[]}}; // kind 'tufts': grass blades scattered on a ball (centre xyz, radius) over an area (lon0, lon1, lat0, lat1 in degrees: lon from +y toward +x, lat toward +z); avoid = [lon, lat, radius deg] clear spots; heads = flower heads on some blades
+  puff?: boolean; // flame: a thick round cloud (steam, smoke) instead of a flame; drawn solid, not as added light
+  mono?: boolean; // flame: a neutral glow that keeps the given colour (cold light, mist)
   twoSided?: boolean; // sign: the same face on the back (a hanging sign)
   motes?: {n: number; box: [V3, V3]; vel: V3; size?: number; seed?: number}; // kind 'motes': dust carried by the wind
   size?: number[]; // kind-specific sizes
@@ -41,7 +49,7 @@ export type InkObj = {
   pulse?: {n?: number; period?: number; size?: number; color?: string; glow?: number}; // tube: weak lights running along it
   inner?: string; // cutwall: colour of the cut face
 };
-export type TexKind = 'metal' | 'rust' | 'brick' | 'concrete' | 'wood' | 'grime' | 'plaster' | 'cloth';
+export type TexKind = 'metal' | 'rust' | 'brick' | 'concrete' | 'wood' | 'grime' | 'plaster' | 'cloth' | 'crack' | 'frost' | 'grass' | 'tiles' | 'water' | 'leaves' | 'bark';
 export type Companion = {at: V3; rot?: V3; s?: number; design: {body: string; band: string; glow: string; eye: string; pupil: string; foot: string; glowLight?: number}; face: {brow: number; browY?: number; pupil?: number; look?: [number, number]}; lean?: number; feet?: [number, number]};
 export type InkProps = {
   brush3d?: boolean; // paint brush strokes into the surface textures (for moving shots)
@@ -68,7 +76,10 @@ export type InkProps = {
   hideMoving?: boolean; fx?: boolean;
   frameMap?: number[];
   contactCheck?: boolean; // log every frame where characters, ropes or moving props go inside each other // render only these frames of the shot, in order (skip frames that would repeat)
-  hostPath?: {t: number; at: V3; yaw?: number; pitch?: number; lift?: number; lin?: boolean}[];
+  groundBall?: [number, number, number, number];   // the ground is a ball (centre xyz, radius): the character's lowest point is kept on its surface
+  skyR?: number;   // radius of the painted sky dome (default 150 m); bigger for very wide or far shots
+  floor?: boolean;   // false: no flat floor at y = 0 (characters stand on curved or raised ground; nothing is pushed up to y = 0)
+  hostPath?: {t: number; at: V3; yaw?: number; pitch?: number; roll?: number; lift?: number; lin?: boolean}[];
   stoveKeys?: {t: number; at?: V3; rot?: V3; face?: Partial<StoveFace>}[]; outline?: boolean; tones?: number[]; depthRange?: [number, number];
 };
 
@@ -179,6 +190,59 @@ const wearTex = (k: TexKind) => (texCache[k + (inkOpts.brush3d ? '+b' : '')] ??=
       g.fillStyle = `rgb(${v},${v * 0.97},${v * 0.95})`; g.fillRect(x, y, 120, 24);
     }
     blot(120, 4, 20, () => `rgba(40,30,25,${0.05 + rnd() * 0.1})`); streaks(20, 0.25);
+  } else if (k === 'crack') {   // dry cracked ground: plates with dark cracks between them
+    for (let i = 0; i < 26; i++) {
+      let x = rnd() * 512, y = rnd() * 512; g.strokeStyle = `rgba(30,18,10,${0.55 + rnd() * 0.35})`; g.lineWidth = 1.5 + rnd() * 3.5;
+      g.beginPath(); g.moveTo(x, y);
+      for (let j = 0; j < 7; j++) { x += (rnd() - 0.5) * 120; y += (rnd() - 0.5) * 120; g.lineTo(x, y); }
+      g.stroke();
+    }
+    blot(60, 10, 40, () => `rgba(80,40,20,${0.05 + rnd() * 0.1})`);
+  } else if (k === 'frost') {   // frost: white streaks and thin pale cracks
+    for (let i = 0; i < 60; i++) {
+      const x = rnd() * 512, y = rnd() * 512, l = 30 + rnd() * 140, a = rnd() * 3;
+      g.strokeStyle = `rgba(255,255,255,${0.25 + rnd() * 0.4})`; g.lineWidth = 1 + rnd() * 5;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+    for (let i = 0; i < 14; i++) {
+      let x = rnd() * 512, y = rnd() * 512; g.strokeStyle = 'rgba(60,90,130,0.35)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 5; j++) { x += (rnd() - 0.5) * 90; y += (rnd() - 0.5) * 90; g.lineTo(x, y); } g.stroke();
+    }
+  } else if (k === 'grass') {   // turf: dense short blade strokes, light and dark
+    g.fillStyle = '#e4e4e4'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 2600; i++) {
+      const x = rnd() * 512, y = rnd() * 512, l = 6 + rnd() * 16, a = -Math.PI / 2 + (rnd() - 0.5) * 0.9, v = rnd();
+      g.strokeStyle = v < 0.5 ? `rgba(20,40,10,${0.12 + rnd() * 0.2})` : `rgba(255,255,230,${0.15 + rnd() * 0.25})`; g.lineWidth = 1 + rnd() * 2;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+    blot(30, 20, 70, () => `rgba(40,60,10,${0.04 + rnd() * 0.06})`);
+  } else if (k === 'tiles') {   // tiles: overlapping rounded rows, each tile a little different
+    g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, 512, 512);
+    for (let r = 0; r < 12; r++) for (let c = -1; c < 9; c++) {
+      const v = 190 + rnd() * 60, x = c * 64 + (r % 2) * 32, y = r * 44;
+      g.fillStyle = `rgb(${v},${v * 0.96},${v * 0.94})`; g.beginPath(); g.moveTo(x + 2, y); g.lineTo(x + 62, y); g.lineTo(x + 62, y + 34); g.quadraticCurveTo(x + 32, y + 52, x + 2, y + 34); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x + 2, y + 30, 60, 6);
+    }
+  } else if (k === 'water') {   // calm water: long soft ripples and sparkles
+    g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 180; i++) {
+      const x = rnd() * 512, y = rnd() * 512, l = 20 + rnd() * 90;
+      g.strokeStyle = rnd() < 0.5 ? `rgba(0,20,50,${0.08 + rnd() * 0.12})` : `rgba(255,255,255,${0.25 + rnd() * 0.35})`; g.lineWidth = 1 + rnd() * 3;
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + l / 2, y - 3 - rnd() * 4, x + l, y); g.stroke();
+    }
+  } else if (k === 'leaves') {   // a leafy crown: many small leaf shapes, light on top, dark below
+    g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 1400; i++) {
+      const x = rnd() * 512, y = rnd() * 512, r = 5 + rnd() * 9, v = rnd();
+      g.fillStyle = v < 0.45 ? `rgba(20,40,10,${0.18 + rnd() * 0.2})` : `rgba(255,255,220,${0.18 + rnd() * 0.3})`;
+      g.beginPath(); g.ellipse(x, y, r, r * 0.5, rnd() * 3.14, 0, Math.PI * 2); g.fill();
+    }
+  } else if (k === 'bark') {   // bark: rough vertical grooves
+    for (let i = 0; i < 160; i++) {
+      const x = rnd() * 512, v = rnd() < 0.6;
+      g.strokeStyle = v ? `rgba(40,25,15,${0.2 + rnd() * 0.3})` : 'rgba(255,240,220,0.15)'; g.lineWidth = 1 + rnd() * 4;
+      g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + rnd() * 20 - 10, 170, x + rnd() * 20 - 10, 340, x + rnd() * 10 - 5, 512); g.stroke();
+    }
   } else if (k === 'wood') {
     for (let i = 0; i < 90; i++) {
       const y = rnd() * 512, v = 150 + rnd() * 80;
@@ -399,9 +463,9 @@ const auxify = (root: THREE.Object3D, p: InkProps) => {
 // beauty pass: tag the window panes and glow so the 2D pass can find light sources is not needed (taken from colour)
 
 // ---------------------------------------------------------------- objects (plain shapes; props say what and where)
-const M: React.FC<{c?: string; glow?: number; o?: number; t?: TexKind; r?: [number, number]}> = ({c = '#ffffff', glow = 0, o = 1, t, r}) => {
+const M: React.FC<{c?: string; glow?: number; o?: number; t?: TexKind; r?: [number, number]; rough?: number; flat?: boolean; two?: boolean}> = ({c = '#ffffff', glow = 0, o = 1, t, r, rough, flat, two}) => {
   const map = useMemo(() => wearMap(t, r), [t, r?.[0], r?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <meshStandardMaterial color={c} map={map} emissive={glow ? c : '#000000'} emissiveIntensity={glow} transparent={o < 1} opacity={o} />;
+  return <meshStandardMaterial color={c} map={map} emissive={glow ? c : '#000000'} emissiveIntensity={glow} transparent={o < 1} opacity={o} roughness={rough ?? 1} flatShading={!!flat} side={two ? THREE.DoubleSide : THREE.FrontSide} />;
 };
 const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
   let sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];
@@ -410,16 +474,17 @@ const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
   const ud = {paint: o.paint, ink: o.ink, inkGroup: o.group, crisp: o.crisp, ...(o.anchor ? {anchor: o.anchor} : {})};
   const body = (() => {
     switch (o.kind) {
-      case 'box': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} /></mesh>;
+      case 'box': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
       case 'rbox': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1, 2, 2, 2]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'plane': return <mesh userData={{...ud, ink: false}} receiveShadow rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[sz[0] ?? 10, sz[1] ?? 10]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
-      case 'sphere': return <mesh userData={ud} castShadow><sphereGeometry args={[sz[0] ?? 0.5, 40, 28]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} /></mesh>;
-      case 'cylinder': return <mesh userData={ud} castShadow receiveShadow><cylinderGeometry args={[sz[0] ?? 0.5, sz[1] ?? sz[0] ?? 0.5, sz[2] ?? 1, 36]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
+      case 'sphere': return <mesh userData={ud} castShadow receiveShadow><sphereGeometry args={o.arc ? [sz[0] ?? 0.5, sz[1] ?? 96, sz[2] ?? 64, o.arc[0], o.arc[1], o.arc[2] ?? 0, o.arc[3] ?? Math.PI] : [sz[0] ?? 0.5, 40, 28]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} two={!!o.arc} /></mesh>;
+      case 'rock': return <RockMesh o={o} ud={ud} />;
+      case 'cylinder': return <mesh userData={ud} castShadow receiveShadow><cylinderGeometry args={[sz[0] ?? 0.5, sz[1] ?? sz[0] ?? 0.5, sz[2] ?? 1, 36]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
       case 'cone': return <mesh userData={{...ud, ink: false}}><coneGeometry args={[sz[0] ?? 1, sz[1] ?? 2, 40, 1, true]} /><meshBasicMaterial color={o.color} transparent opacity={o.opacity ?? 0.2} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} /></mesh>;
-      case 'torus': return <mesh userData={ud} castShadow><torusGeometry args={[sz[0] ?? 1, sz[1] ?? 0.1, 16, 64, sz[2] ?? Math.PI * 2]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
+      case 'torus': return <mesh userData={ud} castShadow><torusGeometry args={[sz[0] ?? 1, sz[1] ?? 0.1, 16, 64, sz[2] ?? Math.PI * 2]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
       case 'beam': return <mesh userData={{...ud, ink: false}}><cylinderGeometry args={[sz[0] ?? 0.02, sz[0] ?? 0.02, sz[1] ?? 1, 8]} /><meshBasicMaterial color={o.color} toneMapped={false} /></mesh>;
       case 'flame': return <FlameSprite o={o} />;
-      case 'spark': return <mesh userData={{...ud, ink: false, inkSkip: true}} rotation={sz[1] ? [Math.PI / 2, 0, 0] : undefined}>{sz[1] ? <cylinderGeometry args={[sz[0], sz[0] * 0.4, sz[1], 6]} /> : <sphereGeometry args={[sz[0] ?? 0.03, 10, 8]} />}<meshBasicMaterial color={new THREE.Color(o.color).multiplyScalar(o.glow ?? 3)} toneMapped={false} /></mesh>;
+      case 'spark': return <mesh userData={{...ud, ink: false, inkSkip: true}} rotation={sz[1] ? [Math.PI / 2, 0, 0] : undefined}>{sz[1] ? <cylinderGeometry args={[sz[0], sz[0] * 0.4, sz[1], 6]} /> : <sphereGeometry args={[sz[0] ?? 0.03, (sz[0] ?? 0) > 1 ? 48 : 10, (sz[0] ?? 0) > 1 ? 32 : 8]} />}<meshBasicMaterial color={new THREE.Color(o.color).multiplyScalar(o.glow ?? 3)} toneMapped={false} /></mesh>;
       case 'cup': return (
         <group>
           <mesh userData={ud} castShadow><cylinderGeometry args={[0.055, 0.045, 0.11, 28, 1, true]} /><meshStandardMaterial color={o.color} side={THREE.DoubleSide} /></mesh>
@@ -461,6 +526,7 @@ const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
       case 'slab': return <Slab o={o} />;
       case 'motes': return <Motes o={o} />;
       case 'sheet': return <Sheet o={o} ud={ud} />;
+      case 'tufts': return <Tufts o={o} />;
       case 'quad': return <mesh userData={ud} receiveShadow castShadow><planeGeometry args={[sz[0] ?? 1, sz[1] ?? 1]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'wheel': {
         const R = sz[0] ?? 0.2;
@@ -548,8 +614,9 @@ const Dial: React.FC<{o: InkObj}> = ({o}) => {
 // a metal sign with big letters: painted (dark plate, light paint, rivets) or lit (a light box: the letters glow)
 // a soft, ragged tongue of flame: a camera-facing sprite (additive light, no outline), its own shape per seed
 const flameTexCache = new Map<number, THREE.Texture>();
-const raggedFlameTex = (seed: number) => {
-  if (flameTexCache.has(seed)) return flameTexCache.get(seed)!;
+const raggedFlameTex = (seed: number, mono = false) => {
+  const key = seed * 2 + (mono ? 1 : 0);
+  if (flameTexCache.has(key)) return flameTexCache.get(key)!;
   const t = canvasTex(256, 512, (g, rnd) => {
     g.clearRect(0, 0, 256, 512);
     const img = g.createImageData(256, 512); const d = img.data;
@@ -564,18 +631,86 @@ const raggedFlameTex = (seed: number) => {
       a *= 0.75 + 0.25 * Math.sin(x * 0.11 + y * 0.07 + ph[0]);
       const core = Math.max(0, 1 - e * 1.6) * v;
       const i = (y * 256 + x) * 4;
-      d[i] = 255; d[i + 1] = Math.min(255, 120 + 135 * core + 60 * (1 - v)); d[i + 2] = Math.min(255, 30 + 200 * core * core); d[i + 3] = Math.min(255, a * 255);
+      if (mono) { const l = Math.min(255, 170 + 85 * core); d[i] = l; d[i + 1] = l; d[i + 2] = l; }   // neutral glow: takes the object's colour as it is
+      else { d[i] = 255; d[i + 1] = Math.min(255, 120 + 135 * core + 60 * (1 - v)); d[i + 2] = Math.min(255, 30 + 200 * core * core); }
+      d[i + 3] = Math.min(255, a * 255);
     }
     g.putImageData(img, 0, 0);
   });
-  flameTexCache.set(seed, t); return t;
+  flameTexCache.set(key, t); return t;
+};
+const puffTexCache = new Map<number, THREE.Texture>();
+const puffTex = (seed: number) => {   // a thick round cloud: overlapping soft balls, lit from above
+  if (puffTexCache.has(seed)) return puffTexCache.get(seed)!;
+  const t = canvasTex(256, 256, (g, rnd) => {
+    g.clearRect(0, 0, 256, 256);
+    const balls = Array.from({length: 9}, (_, i) => { const a = rnd() * 6.28, r = i === 0 ? 0 : 30 + rnd() * 45; return [128 + Math.cos(a) * r, 140 + Math.sin(a) * r * 0.7, 38 + rnd() * 34] as const; });
+    for (const [x, y, r] of balls) {   // shadowed underside first, then the lit top
+      const gr = g.createRadialGradient(x - r * 0.25, y - r * 0.35, r * 0.1, x, y, r);
+      gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.7, 'rgba(215,222,232,0.97)'); gr.addColorStop(1, 'rgba(180,190,205,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+  }, seed + 101);
+  puffTexCache.set(seed, t); return t;
 };
 const FlameSprite: React.FC<{o: InkObj}> = ({o}) => {
-  const tex = useMemo(() => raggedFlameTex(o.seed ?? 1), [o.seed]);
+  const tex = useMemo(() => (o.puff ? puffTex(o.seed ?? 1) : raggedFlameTex(o.seed ?? 1, !!o.mono)), [o.seed, o.mono, o.puff]);
   const sz = o.size ?? [0.5, 1];
   const v = o.vis ?? [0, 1e9]; const u = Math.max(0, Math.min(1, (inkClock.t - v[0]) / Math.max(1e-3, v[1] - v[0])));
-  const fade = Math.min(1, u * 6) * Math.min(1, (1 - u) * 2.5);   // swells in, burns out
-  return <sprite userData={{ink: false, inkSkip: true}} scale={[sz[0], sz[1] ?? sz[0] * 2, 1]}><spriteMaterial map={tex} color={new THREE.Color(o.color ?? '#ffffff').multiplyScalar(o.glow ?? 1.6)} transparent opacity={(o.opacity ?? 0.9) * fade} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} /></sprite>;
+  const fade = o.vis ? Math.min(1, u * 6) * Math.min(1, (1 - u) * 2.5) : 1;   // swells in, burns out (only when it has a time range)
+  return <sprite userData={{ink: false, inkSkip: true}} scale={[sz[0], sz[1] ?? sz[0] * 2, 1]}><spriteMaterial map={tex} color={new THREE.Color(o.color ?? '#ffffff').multiplyScalar(o.puff ? (o.glow ?? 1) : (o.glow ?? 1.6))} transparent opacity={(o.opacity ?? 0.9) * fade} blending={o.puff ? THREE.NormalBlending : THREE.AdditiveBlending} depthWrite={false} toneMapped={false} /></sprite>;
+};
+// a rough lump (rock, crystal chunk): a jittered icosahedron. size [radius, jitter 0..0.5, detail], squash via scale
+// grass on a ball: one merged mesh of thin bent blades (no ink lines), optional flower heads
+const Tufts: React.FC<{o: InkObj}> = ({o}) => {
+  const geos = useMemo(() => {
+    const t = o.tufts!; let sd = (t.seed ?? 1) * 7919 + 13; const rnd = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    const [cx, cy, cz, R] = t.ball; const d2r = Math.PI / 180; const pal = t.colors.map((c) => new THREE.Color(c));
+    const P: number[] = [], Cl: number[] = [], HP: number[] = [], HC: number[] = [];
+    const hp = t.heads ? t.heads.colors.map((c) => new THREE.Color(c)) : [];
+    for (let i = 0; i < t.n; i++) {
+      const lo = (t.area[0] + rnd() * (t.area[1] - t.area[0])), la = (t.area[2] + rnd() * (t.area[3] - t.area[2]));
+      if (t.avoid?.some(([a, b, r]) => (a - lo) ** 2 + (b - la) ** 2 < r * r)) continue;
+      const L = lo * d2r, A = la * d2r;
+      const n = new THREE.Vector3(Math.sin(L) * Math.cos(A), Math.cos(L) * Math.cos(A), Math.sin(A));
+      const base = new THREE.Vector3(cx, cy, cz).addScaledVector(n, R - 0.01);
+      const tx = new THREE.Vector3(Math.cos(L), -Math.sin(L), 0); const tz = new THREE.Vector3().crossVectors(tx, n).normalize();
+      const ang = rnd() * Math.PI * 2; const side = tx.clone().multiplyScalar(Math.cos(ang)).addScaledVector(tz, Math.sin(ang));
+      const h = t.h * (0.55 + rnd() * 0.9), w = (t.w ?? 0.03) * (0.7 + rnd() * 0.6);
+      const lean = side.clone().cross(n).multiplyScalar((t.lean ?? 0.35) * h * (rnd() - 0.3));
+      const a = base.clone().addScaledVector(side, -w / 2), b = base.clone().addScaledVector(side, w / 2), tip = base.clone().addScaledVector(n, h).add(lean);
+      P.push(a.x, a.y, a.z, b.x, b.y, b.z, tip.x, tip.y, tip.z);
+      const c = pal[Math.floor(rnd() * pal.length)]; const dk = c.clone().multiplyScalar(0.55);
+      Cl.push(dk.r, dk.g, dk.b, dk.r, dk.g, dk.b, c.r, c.g, c.b);
+      if (t.heads && i % t.heads.every === 0) {
+        const hc = hp[Math.floor(rnd() * hp.length)]; const r = t.heads.r * (0.7 + rnd() * 0.6);
+        const g = new THREE.OctahedronGeometry(r, 0); const pa = g.attributes.position;
+        for (let k = 0; k < pa.count; k++) { HP.push(pa.getX(k) + tip.x, pa.getY(k) * 0.6 + tip.y, pa.getZ(k) + tip.z); HC.push(hc.r, hc.g, hc.b); }
+      }
+    }
+    const mk = (p: number[], c: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; };
+    return [mk(P, Cl), HP.length ? mk(HP, HC) : null];
+  }, [o]);
+  return <group userData={{ink: false, inkSkip: true}}>
+    <mesh userData={{ink: false, inkSkip: true}} geometry={geos[0]!} receiveShadow><meshStandardMaterial vertexColors side={THREE.DoubleSide} roughness={0.9} /></mesh>
+    {geos[1] && <mesh userData={{ink: false, inkSkip: true}} geometry={geos[1]}><meshStandardMaterial vertexColors roughness={0.6} emissive={'#ffffff'} emissiveIntensity={0.08} /></mesh>}
+  </group>;
+};
+const RockMesh: React.FC<{o: InkObj; ud: any}> = ({o, ud}) => {
+  const geo = useMemo(() => {
+    const sz = o.size ?? [];
+    const g = new THREE.IcosahedronGeometry(sz[0] ?? 0.5, Math.round(sz[2] ?? 1));
+    const pos = g.attributes.position; let sd = (o.seed ?? 1) * 9301 + 49297;
+    const rnd = () => ((sd = (sd * 9301 + 49297) % 233280) / 233280);
+    const key = new Map<string, number>();
+    for (let i = 0; i < pos.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(pos, i); const k = `${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)}`;
+      if (!key.has(k)) key.set(k, 1 + ((rnd() - 0.5) * 2) * (sz[1] ?? 0.2));
+      v.multiplyScalar(key.get(k)!); pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals(); return g;
+  }, [o.size?.[0], o.size?.[1], o.size?.[2], o.seed]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <mesh userData={ud} castShadow receiveShadow geometry={geo}><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} flat={o.flat ?? true} /></mesh>;
 };
 const Sign: React.FC<{o: InkObj}> = ({o}) => {
   const [w, h, d] = [o.size?.[0] ?? 1.6, o.size?.[1] ?? 0.45, o.size?.[2] ?? 0.06];
@@ -966,7 +1101,7 @@ const CompanionModel: React.FC<{c: Companion}> = ({c}) => {
 };
 
 // ---------------------------------------------------------------- painted sky backdrop
-const Backdrop: React.FC<{sky: InkProps['sky']}> = ({sky}) => {
+const Backdrop: React.FC<{sky: InkProps['sky']; r?: number}> = ({sky, r}) => {
   const t = useMemo(() => canvasTex(2048, 1024, (g, rnd) => {
     const gr = g.createLinearGradient(0, 0, 0, 1024);
     gr.addColorStop(0, sky.top); gr.addColorStop(1, sky.bottom);
@@ -988,15 +1123,16 @@ const Backdrop: React.FC<{sky: InkProps['sky']}> = ({sky}) => {
       }
     }
   }, 5), [sky]);
-  return <mesh userData={{inkSkip: true}} scale={[-1, 1, 1]}><sphereGeometry args={[150, 48, 24]} /><meshBasicMaterial map={t} side={THREE.BackSide} toneMapped={false} /></mesh>;
+  return <mesh userData={{inkSkip: true}} scale={[-1, 1, 1]}><sphereGeometry args={[r ?? 150, 48, 24]} /><meshBasicMaterial map={t} side={THREE.BackSide} toneMapped={false} /></mesh>;
 };
 
 const Cam: React.FC<{c: InkProps['cam']; keys?: InkProps['camKeys']; t: number; view?: InkProps['view']; frame: number; w: number; h: number}> = ({c: c0, keys, t, view, frame, w, h}) => {
-  const c = keys?.length ? {pos: crV(keys, (k) => k.pos, t), target: crV(keys, (k) => k.target, t), fov: (() => { const [a, b, u] = seg(keys, t); return lerpN(a.fov, b.fov, sm(u)); })()} : c0;
+  const c = keys?.length ? {pos: crV(keys, (k) => k.pos, t), target: crV(keys, (k) => k.target, t), fov: (() => { const [a, b, u] = seg(keys, t); return lerpN(a.fov, b.fov, sm(u)); })(), up: (keys[0] as {up?: V3}).up} : c0;
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const tk = keys?.length ? seg(keys, t)[0].track : undefined;
   inkClock.track = tk ? {anchor: tk, rel: c.pos, toff: c.target, fov: c.fov} : undefined;
-  camera.position.set(...c.pos); camera.fov = c.fov; camera.near = 0.02; camera.far = 400;
+  camera.position.set(...c.pos); camera.fov = c.fov; camera.near = 0.02; camera.far = 1500;
+  camera.up.set(...((c as {up?: V3}).up ?? [0, 1, 0]));   // optional: the camera's up (level with tilted ground)
   camera.lookAt(new THREE.Vector3(...c.target));
   if (view) {
     let k = view.keys[0];
@@ -1117,6 +1253,19 @@ const floorClamp = (root: THREE.Object3D | null) => {
   if (!root) return;
   root.traverse((g) => {
     if (!g.userData.floorClamp) return;
+    const ball = g.userData.floorBall as [number, number, number, number] | undefined;
+    if (ball) {   // curved ground: nothing of the body may sink inside the ball (lifted along the ground normal)
+      g.position.set(0, 0, 0); g.updateMatrixWorld(true);
+      const c = new THREE.Vector3(ball[0], ball[1], ball[2]); let dmin = Infinity; const v = new THREE.Vector3(), at = new THREE.Vector3();
+      for (const m of meshesOf(g)) {
+        if (m.userData.rope) continue;
+        const pos = m.geometry.getAttribute('position'); if (!pos) continue;
+        const step = Math.max(1, Math.floor(pos.count / 300));
+        for (let i = 0; i < pos.count; i += step) { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); const d = v.distanceTo(c) - ball[3]; if (d < dmin) { dmin = d; at.copy(v); } }
+      }
+      if (dmin < 0 && dmin > -1) { g.position.copy(at.sub(c).normalize().multiplyScalar(-dmin)); g.updateMatrixWorld(true); }
+      return;
+    }
     g.position.y = 0; g.updateMatrixWorld(true);
     let low = Infinity; const v = new THREE.Vector3();
     for (const m of meshesOf(g)) {
@@ -1170,7 +1319,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
   inkClock.t = vt; inkClock.ct = ct; inkClock.f = frame;
   inkOpts.brush3d = !!p.brush3d;
   let host = p.host;
-  let pitch = 0, lift = 0;
+  let pitch = 0, lift = 0, roll = 0;
   if (host && p.hostPath?.length) {
     const at = crV(p.hostPath, (k) => k.at, vt);
     const hy = p.hostPath.filter((k) => k.yaw !== undefined);
@@ -1178,12 +1327,15 @@ export const InkScene: React.FC<InkProps> = (p) => {
     host = {...host, at, yaw};
     const hp = p.hostPath.filter((k) => k.pitch !== undefined);
     if (hp.length) { const [a, b, u] = seg(hp, vt); pitch = lerpN(a.pitch!, b.pitch!, b.lin ? u : sm(u)); }   // lin: steady spin (tumbling)
+    const hr = p.hostPath.filter((k) => k.roll !== undefined);
+    if (hr.length) { const [a, b, u] = seg(hr, vt); roll = lerpN(a.roll!, b.roll!, sm(u)); }   // a sideways lean about the facing axis (lying on one side)
     const hl = p.hostPath.filter((k) => k.lift !== undefined);
     if (hl.length) { const [a, b, u] = seg(hl, vt); lift = lerpN(a.lift!, b.lift!, sm(u)); }
   }
   // a whole-body tip about the body's left-right axis at the feet (falls flat on the back, tumbles forward)
   const tipQ = new THREE.Quaternion();
   if (host && pitch) { const yr = THREE.MathUtils.degToRad(host.yaw ?? 0); tipQ.setFromAxisAngle(new THREE.Vector3(Math.cos(yr), 0, -Math.sin(yr)), THREE.MathUtils.degToRad(pitch)); }
+  if (host && roll) { const yr = THREE.MathUtils.degToRad(host.yaw ?? 0); tipQ.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(Math.sin(yr), 0, Math.cos(yr)), THREE.MathUtils.degToRad(roll))); }
   const stoves = p.stove ? (Array.isArray(p.stove) ? p.stove : [p.stove]).map((st) => (p.stoveKeys?.length ? stoveAt(st, p.stoveKeys, vt) : st)) : [];
   const world = {camAt: () => ({pos: new THREE.Vector3(...p.cam.pos), target: new THREE.Vector3(...p.cam.target), fov: p.cam.fov})};
   const aux = !!p.pass && p.pass !== 'beauty';
@@ -1198,13 +1350,13 @@ export const InkScene: React.FC<InkProps> = (p) => {
           : l.kind === 'point' ? <pointLight key={i} position={l.pos} color={l.color} intensity={l.i} distance={l.dist ?? 0} />
           : <SpotL key={i} l={l} />,
         )}
-        {!aux && <Backdrop sky={p.sky} />}
+        {!aux && <Backdrop sky={p.sky} r={p.skyR} />}
         <Inked p={p}>
           {p.objects.map((o, i) => [o, i] as const).filter(([o]) => (!p.hideMoving || !(o.kind === 'rope' || o.kind === 'motes' || o.keys?.length || o.attach || o.dialKeys || o.vis)) && (!o.vis || (vt >= o.vis[0] && vt < o.vis[1]))).map(([o, i]) => <Obj key={i} o={o} idx={i} />)}
           {p.companion && <CompanionModel c={p.companion} />}
           {!p.hideMoving && <group userData={{charRoot: true}}>
             {stoves.map((st, i) => <group key={i} userData={{floorClamp: true}}><group userData={{contact: `stove${i}`, contactMoving: true}}><StoveModel c={st} /></group></group>)}
-            {host && <group userData={{floorClamp: true}}><group userData={{contact: 'host', contactMoving: true, colorLock: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
+            {host && <group userData={{floorClamp: p.floor !== false || !!p.groundBall, floorBall: p.groundBall}}><group userData={{contact: 'host', contactMoving: true, colorLock: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
           </group>}
         </Inked>
         {!aux && p.fx !== false && <Fx replay={false} bloom={p.bloom ?? 0.45} threshold={1.0} vignette={p.bloom === 0 ? 0 : 0.28} replayVignette={0.3} hdr />}
