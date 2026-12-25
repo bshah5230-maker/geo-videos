@@ -38,9 +38,9 @@ def colour_stats(img, alb, m):
     bleach = m & (((ha[..., 1] > 70) & (hf[..., 1] < ha[..., 1] * 0.5) & (hf[..., 2] > 150)) | (hf[..., 2] > 247))
     return {'px': int(m.sum()), 'hue_err_deg': round(hue_err, 1), 'bleached_pct': round(100 * float(bleach.sum()) / float(m.sum()), 2)}
 
-def lut_for(g):
+def lut_for(g, neutral=False):
     x = np.arange(256, dtype=np.float32); out = []
-    for w in (0.96, 1.0, 1.02):   # B, G, R
+    for w in ((1.0, 1.0, 1.0) if neutral else (0.96, 1.0, 1.02)):   # B, G, R (neutral: no warm cast, for daylight)
         y = np.clip((x - 8) / 247.0, 0, None) * 255 * g * w
         y = np.where(y > 200, 200 + np.maximum(y - 200, 0) / (1 + np.maximum(y - 200, 0) / 80), y)
         out.append(np.clip(y, 0, 255).astype(np.uint8))
@@ -49,20 +49,20 @@ def lut_for(g):
 SATL = np.clip(np.arange(256) * 0.86, 0, 255).astype(np.uint8)
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--dir'); ap.add_argument('--frames'); ap.add_argument('--mood', type=float)
-    a = ap.parse_args(); f0, f1 = (int(v) for v in a.frames.split('-'))
+    ap = argparse.ArgumentParser(); ap.add_argument('--dir'); ap.add_argument('--frames'); ap.add_argument('--mood', type=str)   # target mean brightness; 'N,neutral' = daylight: no warm cast, no desaturation
+    a = ap.parse_args(); mp = str(a.mood).split(','); a.mood = float(mp[0]); NEU = 'neutral' in mp[1:]; f0, f1 = (int(v) for v in a.frames.split('-'))
     paths = [f'{a.dir}/f_{f:04d}.png' for f in range(f0, f1 + 1)]
     sample = np.vstack([cv2.resize(cv2.imread(p), (480, 270), interpolation=cv2.INTER_AREA) for p in paths[::4]])
     lo, hi = 0.5, 3.0
     for _ in range(25):
-        g = (lo + hi) / 2; ls = lut_for(g)
+        g = (lo + hi) / 2; ls = lut_for(g, NEU)
         m = cv2.cvtColor(cv2.merge([cv2.LUT(c, l) for c, l in zip(cv2.split(sample), ls)]), cv2.COLOR_BGR2GRAY).mean()
         lo, hi = (g, hi) if m < a.mood else (lo, g)
-    ls = lut_for(g)
+    ls = lut_for(g, NEU)
     rep = {}
     for f, p in zip(range(f0, f1 + 1), paths):
         o = cv2.merge([cv2.LUT(c, l) for c, l in zip(cv2.split(cv2.imread(p)), ls)])
-        hsv = cv2.cvtColor(o, cv2.COLOR_BGR2HSV); hsv[..., 1] = cv2.LUT(hsv[..., 1], SATL)
+        hsv = cv2.cvtColor(o, cv2.COLOR_BGR2HSV); hsv[..., 1] = cv2.LUT(hsv[..., 1], SATL) if not NEU else hsv[..., 1]
         o = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
         ap = f"{a.dir.rstrip('/')}_work/fr_{f:04d}/f.albedo.png"
         if os.path.exists(ap):
