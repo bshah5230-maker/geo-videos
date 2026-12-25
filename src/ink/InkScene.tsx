@@ -13,7 +13,7 @@ import {StoveModel, type StoveChar, type StoveFace} from './Stove';
 
 type V3 = [number, number, number];
 export type InkObj = {
-  kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'rope' | 'beam' | 'lever' | 'spark' | 'cutwall'
+  kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'sign' | 'rope' | 'beam' | 'lever' | 'spark' | 'cutwall'
     | 'tube' | 'window' | 'stairs' | 'wheel' | 'quad' | 'slab' | 'motes' | 'sheet';
   pos?: V3; rot?: V3; scale?: V3 | number; color?: string; glow?: number; paint?: boolean; ink?: boolean; opacity?: number;
   tex?: TexKind; rep?: [number, number]; // surface wear texture and how often it repeats
@@ -34,7 +34,9 @@ export type InkObj = {
   motes?: {n: number; box: [V3, V3]; vel: V3; size?: number; seed?: number}; // kind 'motes': dust carried by the wind
   size?: number[]; // kind-specific sizes
   points?: V3[]; // rope path
-  text?: string; value?: number; // dial
+  text?: string; value?: number; // dial; sign text
+  lit?: boolean; textColor?: string; // sign: lit letters (a light box) or painted ones
+  pulse?: {n?: number; period?: number; size?: number; color?: string; glow?: number}; // tube: weak lights running along it
   inner?: string; // cutwall: colour of the cut face
 };
 export type TexKind = 'metal' | 'rust' | 'brick' | 'concrete' | 'wood' | 'grime' | 'plaster' | 'cloth';
@@ -433,6 +435,7 @@ const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
           <mesh userData={ud} position={[0, 0.84, 0.17]}><sphereGeometry args={[0.07, 20, 14]} /><M c={sz[0] ? '#ff5a5a' : '#ff5a5a'} glow={0.4} /></mesh>
         </group>);
       case 'dial': return <Dial o={o} />;
+      case 'sign': return <Sign o={o} />;
       case 'rope': return <Rope o={o} />;
       case 'cutwall': return <CutWall o={o} />;
       case 'tube': return <Tube o={o} />;
@@ -522,6 +525,31 @@ const Dial: React.FC<{o: InkObj}> = ({o}) => {
   );
 };
 
+// a metal sign with big letters: painted (dark plate, light paint, rivets) or lit (a light box: the letters glow)
+const Sign: React.FC<{o: InkObj}> = ({o}) => {
+  const [w, h, d] = [o.size?.[0] ?? 1.6, o.size?.[1] ?? 0.45, o.size?.[2] ?? 0.06];
+  const H = Math.round(1024 * h / w);
+  const face = useMemo(() => canvasTex(1024, H, (g, rnd) => {
+    g.fillStyle = o.color ?? '#2e2a3a'; g.fillRect(0, 0, 1024, H);
+    for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(0,0,0,${0.04 + rnd() * 0.06})`; g.fillRect(rnd() * 1024, rnd() * H, 2 + rnd() * 10, 1 + rnd() * 3); }   // wear
+    g.strokeStyle = o.lit ? '#6a5a40' : 'rgba(255,240,210,0.5)'; g.lineWidth = Math.max(8, H * 0.05); g.strokeRect(H * 0.08, H * 0.08, 1024 - H * 0.16, H - H * 0.16);
+    g.fillStyle = '#8a8070'; for (const [x, y] of [[H * 0.16, H * 0.2], [1024 - H * 0.16, H * 0.2], [H * 0.16, H * 0.8], [1024 - H * 0.16, H * 0.8]]) { g.beginPath(); g.arc(x, y, H * 0.045, 0, Math.PI * 2); g.fill(); }
+    const txt = o.text ?? ''; let fs = H * 0.72; g.font = `bold ${fs}px Anton, sans-serif`;
+    while (g.measureText(txt).width > 1024 * 0.8 && fs > 10) { fs -= 4; g.font = `bold ${fs}px Anton, sans-serif`; }
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if (o.lit) { g.shadowColor = o.textColor ?? '#ffcf7a'; g.shadowBlur = H * 0.12; }
+    g.fillStyle = o.textColor ?? (o.lit ? '#ffcf7a' : '#f2dfb0'); g.fillText(txt, 512, H * 0.53);
+  }), [o.text, o.color, o.textColor, o.lit, H]);
+  return (
+    <group userData={{crispRoot: true}}>
+      <mesh userData={{ink: true}} castShadow><boxGeometry args={[w * 1.03, h * 1.06, d]} /><M c={o.lit ? '#3a3328' : '#4a4452'} /></mesh>
+      <mesh userData={{ink: false, inkKeepMat: !!o.lit}} position={[0, 0, d / 2 + 0.004]}><planeGeometry args={[w, h]} />
+        {o.lit ? <meshBasicMaterial map={face} color={new THREE.Color('#ffffff').multiplyScalar(o.glow ?? 1.3)} toneMapped={false} /> : <meshStandardMaterial map={face} />}
+      </mesh>
+    </group>
+  );
+};
+
 const Motes: React.FC<{o: InkObj}> = ({o}) => {
   const m = o.motes!;
   const g = useMemo(() => new THREE.IcosahedronGeometry(m.size ?? 0.012, 0), [m.size]);
@@ -575,8 +603,19 @@ const Sheet: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
 };
 
 const Tube: React.FC<{o: InkObj}> = ({o}) => {
-  const g = useMemo(() => new THREE.TubeGeometry(new THREE.CatmullRomCurve3((o.points ?? []).map((q) => new THREE.Vector3(...q)), false, 'catmullrom', 0.1), 120, o.size?.[0] ?? 0.05, 16, false), [o.points, o.size]);
-  return <mesh userData={{paint: o.paint}} geometry={g} castShadow receiveShadow><M c={o.color ?? '#6a5a50'} t={o.tex} r={o.rep} /></mesh>;
+  const curve = useMemo(() => new THREE.CatmullRomCurve3((o.points ?? []).map((q) => new THREE.Vector3(...q)), false, 'catmullrom', 0.1), [o.points]);
+  const g = useMemo(() => new THREE.TubeGeometry(curve, 120, o.size?.[0] ?? 0.05, 16, false), [curve, o.size]);
+  const pu = o.pulse, t = inkClock.t;
+  return (
+    <group>
+      <mesh userData={{paint: o.paint}} geometry={g} castShadow receiveShadow><M c={o.color ?? '#6a5a50'} t={o.tex} r={o.rep} /></mesh>
+      {pu && Array.from({length: pu.n ?? 3}, (_, k) => {   // weak lights travel along it, first point to last
+        const u = ((t / (pu.period ?? 2.4)) + k / (pu.n ?? 3)) % 1; const q = curve.getPointAt(u);
+        const b = (pu.glow ?? 2) * (0.55 + 0.45 * Math.sin(t * 5.3 + k * 2.1));
+        return <mesh key={k} userData={{ink: false, inkKeepMat: true}} position={q}><sphereGeometry args={[pu.size ?? 0.07, 12, 10]} /><meshBasicMaterial color={new THREE.Color(pu.color ?? '#ffb46a').multiplyScalar(b)} toneMapped={false} /></mesh>;
+      })}
+    </group>
+  );
 };
 // world position of a named anchor (a mesh whose userData.anchor matches)
 const findAnchor = (root: THREE.Object3D, name: string) => {
