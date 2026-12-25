@@ -45,7 +45,8 @@ export type InkProps = {
   cam: {pos: V3; target: V3; fov: number};
   sky: {top: string; bottom: string; strokes: string[]; clouds?: number};
   ambient: {sky: string; ground: string; i: number};
-  lights: {kind: 'dir' | 'spot' | 'point'; pos: V3; target?: V3; color: string; i: number; angle?: number; penumbra?: number; shadow?: boolean; dist?: number}[];
+  lights: {kind: 'dir' | 'spot' | 'point'; pos: V3; target?: V3; color: string; i: number; angle?: number; penumbra?: number; shadow?: boolean; dist?: number; iKeys?: {t: number; i: number}[]}[];
+  ambientKeys?: {t: number; k: number}[];   // multiplies the ambient light over time (a room going dark, then warm again)
   objects: InkObj[];
   host?: HostConfig;
   companion?: Companion;
@@ -1042,8 +1043,8 @@ export const InkScene: React.FC<InkProps> = (p) => {
       <ThreeCanvas width={p.w} height={p.h} shadows={aux ? false : {type: THREE.PCFSoftShadowMap}} gl={{antialias: !aux, toneMapping: aux ? THREE.NoToneMapping : THREE.NeutralToneMapping, toneMappingExposure: p.exposure ?? 1}}>
         <Cam c={p.cam} keys={p.camKeys} t={ct} view={p.view} frame={frame} w={p.w} h={p.h} />
         {p.fog && <fog attach="fog" args={[p.fog.color, p.fog.near, p.fog.far]} />}
-        <hemisphereLight args={[p.ambient.sky, p.ambient.ground, p.ambient.i]} />
-        {p.lights.map((l, i) =>
+        <hemisphereLight args={[p.ambient.sky, p.ambient.ground, p.ambient.i * keyLin(p.ambientKeys?.map((k) => ({t: k.t, i: k.k})), ct, 1)]} />
+        {p.lights.map((l0, i) => ({...l0, i: keyLin(l0.iKeys, ct, l0.i)})).map((l, i) =>
           l.kind === 'dir' ? <directionalLight key={i} position={l.pos} color={l.color} intensity={l.i} castShadow={l.shadow} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-camera-left={-17} shadow-camera-right={17} shadow-camera-top={17} shadow-camera-bottom={-17} shadow-camera-far={80} />
           : l.kind === 'point' ? <pointLight key={i} position={l.pos} color={l.color} intensity={l.i} distance={l.dist ?? 0} />
           : <SpotL key={i} l={l} />,
@@ -1062,6 +1063,14 @@ export const InkScene: React.FC<InkProps> = (p) => {
     </AbsoluteFill>
   );
 };
+
+// linear in time between keys; before the first / after the last key it holds
+function keyLin(ks: {t: number; i: number}[] | undefined, t: number, dflt: number) {
+  if (!ks?.length) return dflt;
+  if (t <= ks[0].t) return ks[0].i;
+  for (let j = 1; j < ks.length; j++) if (t <= ks[j].t) { const a = ks[j - 1], b = ks[j]; return a.i + (b.i - a.i) * (t - a.t) / Math.max(1e-6, b.t - a.t); }
+  return ks[ks.length - 1].i;
+}
 
 const SpotL: React.FC<{l: InkProps['lights'][number]}> = ({l}) => {
   const ref = useRef<THREE.SpotLight>(null);
