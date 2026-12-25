@@ -261,7 +261,7 @@ export const StoveModel: React.FC<{c: StoveChar}> = ({c}) => {
   const lx = b.shape === 'belly' ? b.w * 0.3 : b.w * 0.34, lz = b.shape === 'belly' ? b.w * 0.3 : b.d * 0.3;
   const cBody = b.shape === 'belly' ? 1 : 1;
   return (
-    <group position={c.at} rotation={c.rot} scale={c.s ?? 1}>
+    <group userData={{stoveRoot: true}} position={c.at} rotation={c.rot} scale={c.s ?? 1}>
       {/* legs stay planted; the body leans and squashes above them */}
       {legs.map(([sx, sz], i) => (
         <group key={i} position={[sx * lx, 0, sz * lz]}>

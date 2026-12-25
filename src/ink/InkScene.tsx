@@ -35,7 +35,7 @@ export type InkObj = {
   size?: number[]; // kind-specific sizes
   points?: V3[]; // rope path
   text?: string; value?: number; // dial; sign text
-  lit?: boolean; textColor?: string; // sign: lit letters (a light box) or painted ones
+  lit?: boolean; textColor?: string; glowKeys?: {t: number; i: number}[]; unlit?: boolean; // sign: lit letters (a light box) or painted ones, its light over time (flicker, dying); sheet: unlit (white both sides)
   pulse?: {n?: number; period?: number; size?: number; color?: string; glow?: number}; // tube: weak lights running along it
   inner?: string; // cutwall: colour of the cut face
 };
@@ -544,7 +544,7 @@ const Sign: React.FC<{o: InkObj}> = ({o}) => {
     <group userData={{crispRoot: true}}>
       <mesh userData={{ink: true}} castShadow><boxGeometry args={[w * 1.03, h * 1.06, d]} /><M c={o.lit ? '#3a3328' : '#4a4452'} /></mesh>
       <mesh userData={{ink: false, inkKeepMat: !!o.lit}} position={[0, 0, d / 2 + 0.004]}><planeGeometry args={[w, h]} />
-        {o.lit ? <meshBasicMaterial map={face} color={new THREE.Color('#ffffff').multiplyScalar(o.glow ?? 1.3)} toneMapped={false} /> : <meshStandardMaterial map={face} />}
+        {o.lit ? <meshBasicMaterial map={face} color={new THREE.Color('#ffffff').multiplyScalar(keyLin(o.glowKeys, inkClock.t, o.glow ?? 1.3))} toneMapped={false} /> : <meshStandardMaterial map={face} />}
       </mesh>
     </group>
   );
@@ -599,6 +599,7 @@ const Sheet: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
     g.computeVertexNormals();
     return g;
   }, [w, th, h, A, f, t]);
+  if (o.unlit) return <mesh userData={{...ud, inkKeepMat: true}} geometry={geo}><meshBasicMaterial color={o.color ?? '#ffffff'} side={THREE.DoubleSide} toneMapped={false} /></mesh>;   // white paper: white on both sides, no shading
   return <mesh userData={ud} geometry={geo} castShadow receiveShadow><M c={o.color ?? '#f6f3ec'} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
 };
 
@@ -733,6 +734,42 @@ const ropeGeoFree = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number): 
   }
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 100, o.size?.[0] ?? 0.018, 10, false);
 };
+// a rope never runs through the stove's body: points inside it (in the body's own frame, so a tipped or flying body
+// counts too) are pushed out sideways to its surface; the lid and handle on top are left alone (the rope is tied there)
+const bodyCache = new WeakMap<THREE.Object3D, {r: number; y0: number; y1: number; cx: number; cz: number}>();
+const keepOut = (scene: THREE.Object3D, g: THREE.TubeGeometry, rad: number): THREE.TubeGeometry => {
+  const bodies: THREE.Object3D[] = [];
+  scene.traverse((x) => { if (x.userData.stoveRoot) { let v = true; for (let y: THREE.Object3D | null = x; y; y = y.parent) v = v && y.visible; if (v) bodies.push(x); } });
+  if (!bodies.length) return g;
+  const path = (g.parameters as {path: THREE.Curve<THREE.Vector3>}).path;
+  const pts = path.getSpacedPoints(Math.max(60, Math.ceil(path.getLength() / 0.03)));
+  let moved = false;
+  for (const B of bodies) {
+    const inv = new THREE.Matrix4().copy(B.matrixWorld).invert();
+    let d = bodyCache.get(B);
+    if (!d) {
+      const bx = new THREE.Box3();
+      B.traverse((m) => { const mm = m as THREE.Mesh; if (!mm.isMesh || mm.userData.rope) return; mm.geometry.computeBoundingBox(); bx.union(mm.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mm.matrixWorld))); });
+      if (bx.isEmpty()) continue;
+      d = {r: 0.5 * Math.min(bx.max.x - bx.min.x, bx.max.z - bx.min.z),   // the body's width (a chimney off to one side does not widen it)
+            y0: bx.min.y, y1: bx.max.y, cx: (bx.min.x + bx.max.x) / 2, cz: (bx.min.z + bx.max.z) / 2};
+      bodyCache.set(B, d);
+    }
+    const top = d.y1 - 0.14 * (d.y1 - d.y0);   // the lid and handle
+    for (const q of pts) {
+      const l = q.clone().applyMatrix4(inv);
+      if (l.y < d.y0 - rad || l.y > top) continue;
+      const h = new THREE.Vector2(l.x - d.cx, l.z - d.cz), R = d.r + rad + 0.03;
+      if (h.length() >= R) continue;
+      if (h.lengthSq() < 1e-8) h.set(1, 0);
+      h.setLength(R); l.x = d.cx + h.x; l.z = d.cz + h.y;
+      q.copy(l.applyMatrix4(B.matrixWorld)); moved = true;
+    }
+  }
+  if (!moved) return g;
+  g.dispose();
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), Math.min(400, pts.length * 2), rad, 10, false);
+};
 const updateRopes = (root: THREE.Object3D | null) => {
   if (!root) return;
   let scene: THREE.Object3D = root; while (scene.parent) scene = scene.parent;
@@ -754,7 +791,7 @@ const updateRopes = (root: THREE.Object3D | null) => {
     const o = o0;
     const mesh = m as THREE.Mesh;
     mesh.geometry.dispose();
-    mesh.geometry = ropeGeo(o, a, b, inkClock.t);
+    mesh.geometry = keepOut(scene, ropeGeo(o, a, b, inkClock.t), o.size?.[0] ?? 0.018);
     mesh.visible = true;
   });
 };
@@ -976,7 +1013,7 @@ const contactProbe = (root: THREE.Object3D) => {
     if (!m.isMesh || !m.userData.rope || !m.visible) return;
     const path = (m.geometry as THREE.TubeGeometry).parameters?.path;
     if (!path) return;
-    const pts = path.getSpacedPoints(60);
+    const pts = path.getSpacedPoints(Math.max(60, Math.ceil(path.getLength() / 0.04)));   // dense: a long rope may not pass through a body between two samples
     const a = pts[0], b = pts[pts.length - 1];
     // a hand may hold the rope anywhere along it (fingers round it): points inside a fist are a grip, not a pass-through
     const hands: THREE.Vector3[] = [];
