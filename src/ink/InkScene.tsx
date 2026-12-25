@@ -523,8 +523,9 @@ const Dial: React.FC<{o: InkObj}> = ({o}) => {
       g.lineWidth = i % 5 === 0 ? 16 : 7;
       g.beginPath(); g.moveTo(512 + Math.cos(a) * r0, 512 + Math.sin(a) * r0); g.lineTo(512 + Math.cos(a) * 455, 512 + Math.sin(a) * 455); g.stroke();
     }
-    g.fillStyle = '#231a2c'; g.font = 'bold 230px Anton, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(text, 512, 700);
+    // the number sits low in the gap under the scale, where the needle never passes
+    g.fillStyle = '#231a2c'; g.font = 'bold 118px Anton, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 512, 880);
   }), [text]);
   const v = value; // 0..1 of the scale
   const ang = -(Math.PI * (0.75 + 1.5 * v)) ;
