@@ -15,7 +15,7 @@ import ink2d as K
 CH = os.environ.get('INK_CHROME') or ('/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell'
       if os.path.exists('/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell') else None)
 ENGINE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-PASSES = ('beauty', 'id', 'normal', 'depth', 'char')
+PASSES = ('beauty', 'id', 'normal', 'depth', 'char', 'albedo')
 T = {}
 
 def lap(k, t0):

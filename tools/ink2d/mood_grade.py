@@ -1,8 +1,36 @@
 # Per-shot mood grade (generic tool, no story content): brings a shot's average brightness to a target (0-255)
 # with one linear gain for the whole shot (so nothing pumps inside a shot), a black point, a soft shoulder near
 # white, a slight warm balance and a little less saturation. Edits the frames in place.
+# Colour lock: where the render left an albedo pass (DIR_work/fr_NNNN/f.albedo.png: the flat authored colour of the
+# colour-locked character), the graded pixels keep that colour's hue and saturation; light and shade only scale it,
+# capped so a bright light can warm it a little but never bleach it. A colour check is printed and saved (DIR/colour.json).
 # Usage: python3 mood_grade.py --dir DIR --frames a-b --mood 86     (frames are DIR/f_%04d.png)
-import argparse, cv2, numpy as np
+import argparse, json, os, cv2, numpy as np
+
+LUMW = np.array([0.0722, 0.7152, 0.2126], np.float32)   # B, G, R
+
+def colour_lock(o, alb):
+    a = alb.astype(np.float32) / 255.0; f = o.astype(np.float32) / 255.0
+    m = (a.max(2) > 0.03).astype(np.uint8)
+    if not m.any(): return o, None
+    m = cv2.erode(m, np.ones((3, 3), np.uint8)); w = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.8)[..., None]
+    la = (a * LUMW).sum(2, keepdims=True) + 1e-4; lf = (f * LUMW).sum(2, keepdims=True)
+    s = lf / la
+    cap = np.minimum(1.05, 0.86 / (a.max(2, keepdims=True) + 1e-4))   # light and warmth, but never bleached towards white
+    sc = np.minimum(s, cap)
+    tint = f / np.maximum(lf, 1e-4) * la                             # the light's colour cast at the albedo's brightness
+    lock = (a * 0.8 + tint * 0.2) * sc
+    out = f * (1 - w) + np.clip(lock, 0, 1) * w
+    return (np.clip(out, 0, 1) * 255).astype(np.uint8), (m > 0)
+
+def colour_stats(img, alb, m):
+    if m is None or m.sum() < 50: return None
+    ha = cv2.cvtColor(alb, cv2.COLOR_BGR2HSV_FULL).astype(np.float32); hf = cv2.cvtColor(img, cv2.COLOR_BGR2HSV_FULL).astype(np.float32)
+    sat = (ha[..., 1] > 70) & m & (hf[..., 2] > 40)
+    dh = np.abs(((hf[..., 0] - ha[..., 0]) + 128) % 256 - 128) * 360 / 256
+    hue_err = float(np.median(dh[sat])) if sat.sum() > 20 else 0.0
+    bleach = m & (((ha[..., 1] > 70) & (hf[..., 1] < ha[..., 1] * 0.5) & (hf[..., 2] > 150)) | (hf[..., 2] > 247))
+    return {'px': int(m.sum()), 'hue_err_deg': round(hue_err, 1), 'bleached_pct': round(100 * float(bleach.sum()) / float(m.sum()), 2)}
 
 def lut_for(g):
     x = np.arange(256, dtype=np.float32); out = []
@@ -25,11 +53,24 @@ def main():
         m = cv2.cvtColor(cv2.merge([cv2.LUT(c, l) for c, l in zip(cv2.split(sample), ls)]), cv2.COLOR_BGR2GRAY).mean()
         lo, hi = (g, hi) if m < a.mood else (lo, g)
     ls = lut_for(g)
-    for p in paths:
+    rep = {}
+    for f, p in zip(range(f0, f1 + 1), paths):
         o = cv2.merge([cv2.LUT(c, l) for c, l in zip(cv2.split(cv2.imread(p)), ls)])
         hsv = cv2.cvtColor(o, cv2.COLOR_BGR2HSV); hsv[..., 1] = cv2.LUT(hsv[..., 1], SATL)
-        cv2.imwrite(p, cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR))
+        o = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        ap = f"{a.dir.rstrip('/')}_work/fr_{f:04d}/f.albedo.png"
+        if os.path.exists(ap):
+            alb = cv2.imread(ap)
+            if alb.shape[:2] != o.shape[:2]: alb = cv2.resize(alb, (o.shape[1], o.shape[0]), interpolation=cv2.INTER_NEAREST)
+            o, mk = colour_lock(o, alb); st = colour_stats(o, alb, mk)
+            if st: rep[f] = st
+        cv2.imwrite(p, o)
     print(f'gain {g:.2f} mean {m:.1f}')
+    if rep:
+        worst = max(rep.values(), key=lambda r: (r['bleached_pct'], r['hue_err_deg']))
+        ok = all(r['hue_err_deg'] <= 12 and r['bleached_pct'] <= 2.0 for r in rep.values())
+        json.dump({'ok': ok, 'frames': rep}, open(f'{a.dir}/colour.json', 'w'))
+        print(f"colour check: {'PASS' if ok else 'FAIL'} worst hue {worst['hue_err_deg']} deg, bleached {worst['bleached_pct']}%")
 
 if __name__ == '__main__':
     main()

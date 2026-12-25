@@ -27,7 +27,7 @@ export type InkObj = {
   vis?: [number, number]; // only there between these times (character clock)
   noContact?: boolean; shake?: number; wind?: number; lid?: number; // rope to a handle: radius of the lid edge it passes over (0 = straight) // effects (sparks, cracks, steam) are left out of the contact check
   via?: V3[]; // rope: passes over these points (e.g. thrown over a beam), pulled straight between them // sheet: how far the paper curls and how fast it flutters
-  attach?: string; attachT?: number; attachOff?: V3; // held: follows a named anchor (e.g. 'handR') from attachT on
+  attach?: string; attachT?: number; attachOff?: V3; attachRot?: boolean; // attachRot: also turns with the anchor (offset and rot in the anchor's own frame) // held: follows a named anchor (e.g. 'handR') from attachT on
   anchor?: string; // this object is a named anchor (e.g. the free end of a rope, moved by its keys)
   dialKeys?: {t: number; value: number; text: string}[]; // a dial that changes during the shot
   coil?: {at: V3; r?: number}; // rope: spare length lies coiled on the floor here, and pays out as the ends move apart
@@ -57,7 +57,7 @@ export type InkProps = {
   mono?: {keep: [number, number][]; sat?: number}; // keep hue ranges (degrees) in colour, the rest grey
   exposure?: number; bloom?: number; fog?: {color: string; near: number; far: number};
   // render passes for the 2D ink pass: 'beauty' (colour), 'id' (flat colour per part), 'normal' (view normals), 'depth' (packed linear depth)
-  pass?: 'beauty' | 'id' | 'normal' | 'depth' | 'char';
+  pass?: 'beauty' | 'id' | 'normal' | 'depth' | 'char' | 'albedo';   // albedo: the flat authored colour of colour-locked parts (black elsewhere)
   // animation: camera keys (smooth, every frame); characters and props on their own clock (e.g. 12 fps)
   camKeys?: {t: number; pos: V3; target: V3; fov: number; track?: string}[]; charFps?: number;   // track: pos and target are offsets from that anchor (e.g. 'beltL')
   // render only a window of the full frame (fast re-renders of the part that moves): full size + per-frame offset
@@ -357,7 +357,23 @@ const auxify = (root: THREE.Object3D, p: InkProps) => {
     if (m.userData.inkSkip || (src.blending === THREE.AdditiveBlending) || (src.transparent && (src.opacity ?? 1) < 0.5)) { m.visible = false; m.userData._done = m.material; continue; }
     const side = (src as THREE.MeshStandardMaterial).side ?? THREE.FrontSide;
     let out: THREE.Material;
-    if (p.pass === 'char') {
+    if (p.pass === 'albedo') {
+      // flat authored colour of the parts under a colourLock root (the grade later keeps their hue and caps their brightness);
+      // self-lit parts (faces drawn as light, glows) are left out
+      let lock = false; for (let q: THREE.Object3D | null = m; q; q = q.parent) if (q.userData.colorLock) { lock = true; break; }
+      const sm = src as THREE.MeshStandardMaterial;
+      const em = sm.emissive ? Math.max(sm.emissive.r, sm.emissive.g, sm.emissive.b) * (sm.emissiveIntensity ?? 1) : 0;
+      const selfLit = !!sm.emissiveMap || ((sm as unknown as THREE.MeshBasicMaterial).isMeshBasicMaterial && !sm.map) || em > 0.6;
+      if (lock && sm.color && sm.emissiveMap) {
+        // a face drawn as light on a coloured plate (the visor): plate colour + the drawing, both as authored
+        const vc = sm.color.clone().convertLinearToSRGB();
+        out = new THREE.ShaderMaterial({side, uniforms: {vc: {value: new THREE.Vector3(vc.r, vc.g, vc.b)}, em: {value: sm.emissiveMap}, am: {value: sm.alphaMap ?? null}, k: {value: Math.min(1, sm.emissiveIntensity ?? 1)}, ha: {value: sm.alphaMap ? 1 : 0}},
+          vertexShader: `varying vec2 vu; void main(){ vu = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+          fragmentShader: `uniform vec3 vc; uniform sampler2D em; uniform sampler2D am; uniform float k; uniform float ha; varying vec2 vu;
+            void main(){ if (ha > 0.5 && texture2D(am, vu).g < 0.5) discard; vec3 e = texture2D(em, vu).rgb; gl_FragColor = vec4(clamp(vc + e * k, 0.0, 1.0), 1.0); }`});
+      } else if (lock && sm.color && !selfLit) out = new THREE.MeshBasicMaterial({color: sm.color.clone(), map: sm.map ?? null, alphaMap: sm.alphaMap ?? null, transparent: !!sm.transparent, alphaTest: sm.alphaTest ?? 0, side, toneMapped: false});
+      else out = new THREE.MeshBasicMaterial({color: '#000000', side, toneMapped: false});
+    } else if (p.pass === 'char') {
       out = new THREE.MeshBasicMaterial({color: m.userData.isChar || m.userData.rope || m.userData.crisp ? '#ffffff' : '#000000', side, toneMapped: false});
     } else if (p.pass === 'id') {
       // the id is fixed the first time a mesh is seen, so it stays the same on every frame
@@ -400,7 +416,7 @@ const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
       case 'cone': return <mesh userData={{...ud, ink: false}}><coneGeometry args={[sz[0] ?? 1, sz[1] ?? 2, 40, 1, true]} /><meshBasicMaterial color={o.color} transparent opacity={o.opacity ?? 0.2} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} /></mesh>;
       case 'torus': return <mesh userData={ud} castShadow><torusGeometry args={[sz[0] ?? 1, sz[1] ?? 0.1, 16, 64, sz[2] ?? Math.PI * 2]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'beam': return <mesh userData={{...ud, ink: false}}><cylinderGeometry args={[sz[0] ?? 0.02, sz[0] ?? 0.02, sz[1] ?? 1, 8]} /><meshBasicMaterial color={o.color} toneMapped={false} /></mesh>;
-      case 'spark': return <mesh userData={{...ud, ink: false}}><sphereGeometry args={[sz[0] ?? 0.03, 10, 8]} /><meshBasicMaterial color={new THREE.Color(o.color).multiplyScalar(o.glow ?? 3)} toneMapped={false} /></mesh>;
+      case 'spark': return <mesh userData={{...ud, ink: false}} rotation={sz[1] ? [Math.PI / 2, 0, 0] : undefined}>{sz[1] ? <cylinderGeometry args={[sz[0], sz[0] * 0.4, sz[1], 6]} /> : <sphereGeometry args={[sz[0] ?? 0.03, 10, 8]} />}<meshBasicMaterial color={new THREE.Color(o.color).multiplyScalar(o.glow ?? 3)} toneMapped={false} /></mesh>;
       case 'cup': return (
         <group>
           <mesh userData={ud} castShadow><cylinderGeometry args={[0.055, 0.045, 0.11, 28, 1, true]} /><meshStandardMaterial color={o.color} side={THREE.DoubleSide} /></mesh>
@@ -538,14 +554,23 @@ const Sign: React.FC<{o: InkObj}> = ({o}) => {
     while (g.measureText(txt).width > 1024 * 0.8 && fs > 10) { fs -= 4; g.font = `bold ${fs}px Anton, sans-serif`; }
     g.textAlign = 'center'; g.textBaseline = 'middle';
     if (o.lit) { g.shadowColor = o.textColor ?? '#ffcf7a'; g.shadowBlur = H * 0.12; }
-    g.fillStyle = o.textColor ?? (o.lit ? '#ffcf7a' : '#f2dfb0'); g.fillText(txt, 512, H * 0.53);
+    if (!o.lit) { g.fillStyle = o.textColor ?? '#f2dfb0'; g.fillText(txt, 512, H * 0.53); }
   }), [o.text, o.color, o.textColor, o.lit, H]);
+  // lit sign: the letters alone are light (the face behind them stays a solid dark plate)
+  const letters = useMemo(() => o.lit ? canvasTex(1024, H, (g) => {
+    g.clearRect(0, 0, 1024, H);
+    const txt = o.text ?? ''; let fs = H * 0.72; g.font = `bold ${fs}px Anton, sans-serif`;
+    while (g.measureText(txt).width > 1024 * 0.8 && fs > 10) { fs -= 4; g.font = `bold ${fs}px Anton, sans-serif`; }
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = o.textColor ?? '#ffcf7a'; g.fillText(txt, 512, H * 0.53);
+  }) : null, [o.text, o.textColor, o.lit, H]);
   return (
     <group userData={{crispRoot: true}}>
       <mesh userData={{ink: true}} castShadow><boxGeometry args={[w * 1.03, h * 1.06, d]} /><M c={o.lit ? '#3a3328' : '#4a4452'} /></mesh>
       <mesh userData={{ink: false, inkKeepMat: !!o.lit}} position={[0, 0, d / 2 + 0.004]}><planeGeometry args={[w, h]} />
-        {o.lit ? <meshBasicMaterial map={face} color={new THREE.Color('#ffffff').multiplyScalar(keyLin(o.glowKeys, inkClock.t, o.glow ?? 1.3))} toneMapped={false} /> : <meshStandardMaterial map={face} />}
+        {o.lit ? <meshBasicMaterial map={face} toneMapped={false} /> : <meshStandardMaterial map={face} />}
       </mesh>
+      {o.lit && letters && <mesh userData={{ink: false, inkKeepMat: true}} position={[0, 0, d / 2 + 0.008]}><planeGeometry args={[w, h]} />
+        <meshBasicMaterial map={letters} transparent alphaTest={0.3} color={new THREE.Color('#ffffff').multiplyScalar(keyLin(o.glowKeys, inkClock.t, o.glow ?? 1.3))} toneMapped={false} /></mesh>}
     </group>
   );
 };
@@ -780,7 +805,13 @@ const updateRopes = (root: THREE.Object3D | null) => {
     const a = findAnchor(scene, o.attach!);
     if (!a) return;
     const off = o.attachOff ?? [0, 0, 0];
-    m.position.set(a.x + off[0], a.y + off[1], a.z + off[2]);
+    if (o.attachRot) {
+      let ao: THREE.Object3D | null = null; scene.traverse((x) => { if (!ao && x.userData.anchor === o.attach) ao = x; });
+      const q = new THREE.Quaternion(); (ao as unknown as THREE.Object3D).getWorldQuaternion(q);
+      const v = new THREE.Vector3(...off).applyQuaternion(q);
+      m.position.set(a.x + v.x, a.y + v.y, a.z + v.z);
+      const r = o.rot ?? [0, 0, 0]; m.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2])));
+    } else m.position.set(a.x + off[0], a.y + off[1], a.z + off[2]);
     m.updateMatrixWorld(true);
   });
   root.traverse((m) => {
@@ -1131,7 +1162,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
           {p.companion && <CompanionModel c={p.companion} />}
           {!p.hideMoving && <group userData={{charRoot: true}}>
             {stoves.map((st, i) => <group key={i} userData={{floorClamp: true}}><group userData={{contact: `stove${i}`, contactMoving: true}}><StoveModel c={st} /></group></group>)}
-            {host && <group userData={{floorClamp: true}}><group userData={{contact: 'host', contactMoving: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
+            {host && <group userData={{floorClamp: true}}><group userData={{contact: 'host', contactMoving: true, colorLock: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
           </group>}
         </Inked>
         {!aux && p.fx !== false && <Fx replay={false} bloom={p.bloom ?? 0.45} threshold={1.0} vignette={p.bloom === 0 ? 0 : 0.28} replayVignette={0.3} hdr />}
