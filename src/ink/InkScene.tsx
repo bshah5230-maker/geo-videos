@@ -56,7 +56,7 @@ export type InkProps = {
   // render passes for the 2D ink pass: 'beauty' (colour), 'id' (flat colour per part), 'normal' (view normals), 'depth' (packed linear depth)
   pass?: 'beauty' | 'id' | 'normal' | 'depth' | 'char';
   // animation: camera keys (smooth, every frame); characters and props on their own clock (e.g. 12 fps)
-  camKeys?: {t: number; pos: V3; target: V3; fov: number}[]; charFps?: number;
+  camKeys?: {t: number; pos: V3; target: V3; fov: number; track?: string}[]; charFps?: number;   // track: pos and target are offsets from that anchor (e.g. 'beltL')
   // render only a window of the full frame (fast re-renders of the part that moves): full size + per-frame offset
   view?: {full: [number, number]; keys: {f: number; off: [number, number]}[]};
   // leave out what moves (characters, ropes, animated objects, motes): for a background rendered once per locked shot
@@ -588,7 +588,7 @@ const findAnchor = (root: THREE.Object3D, name: string) => {
 };
 // rope between two anchors, rebuilt every frame: slack (droops, lies on the floor) while shorter than its length,
 // straight when pulled tight; after the snap it shivers and settles
-export const inkClock = {t: 0, ct: 0, f: 0};
+export const inkClock: {t: number; ct: number; f: number; track?: {anchor: string; rel: V3; toff: V3; fov: number}} = {t: 0, ct: 0, f: 0};
 const ropeGeo = (o: InkObj, a: THREE.Vector3, b: THREE.Vector3, t: number): THREE.TubeGeometry => {
   const g = ropeGeo0(o, a, b, t);
   const w = o.wind ?? 0;
@@ -844,6 +844,8 @@ const Backdrop: React.FC<{sky: InkProps['sky']}> = ({sky}) => {
 const Cam: React.FC<{c: InkProps['cam']; keys?: InkProps['camKeys']; t: number; view?: InkProps['view']; frame: number; w: number; h: number}> = ({c: c0, keys, t, view, frame, w, h}) => {
   const c = keys?.length ? {pos: crV(keys, (k) => k.pos, t), target: crV(keys, (k) => k.target, t), fov: (() => { const [a, b, u] = seg(keys, t); return lerpN(a.fov, b.fov, sm(u)); })()} : c0;
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const tk = keys?.length ? seg(keys, t)[0].track : undefined;
+  inkClock.track = tk ? {anchor: tk, rel: c.pos, toff: c.target, fov: c.fov} : undefined;
   camera.position.set(...c.pos); camera.fov = c.fov; camera.near = 0.02; camera.far = 400;
   camera.lookAt(new THREE.Vector3(...c.target));
   if (view) {
@@ -977,18 +979,30 @@ const floorClamp = (root: THREE.Object3D | null) => {
   });
 };
 
+// a camera that follows an anchor (a hand, the belt): placed after the body is posed, so it is exact on every frame
+const trackCam = (root: THREE.Object3D | null, camera: THREE.PerspectiveCamera) => {
+  const tr = inkClock.track;
+  if (!root || !tr) return;
+  let sc: THREE.Object3D = root; while (sc.parent) sc = sc.parent;
+  const A = findAnchor(sc, tr.anchor); if (!A) return;
+  camera.position.set(A.x + tr.rel[0], A.y + tr.rel[1], A.z + tr.rel[2]);
+  camera.lookAt(A.x + tr.toff[0], A.y + tr.toff[1], A.z + tr.toff[2]);
+  camera.fov = tr.fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld(true);
+};
+
 const Inked: React.FC<{p: InkProps; children: React.ReactNode}> = ({p, children}) => {
   const ref = useRef<THREE.Group>(null);
   const advance = useThree((s) => s.advance);
   const [h] = useState(() => delayRender('ink conversion', {timeoutInMilliseconds: 60000}));
   const convert = () => { if (ref.current) { if (p.pass && p.pass !== 'beauty') auxify(ref.current, p); else inkify(ref.current, p); } };
-  useFrame(() => { floorClamp(ref.current); updateRopes(ref.current); convert(); if (p.contactCheck && ref.current) contactProbe(ref.current); });
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  useFrame(() => { floorClamp(ref.current); updateRopes(ref.current); trackCam(ref.current, camera); convert(); if (p.contactCheck && ref.current) contactProbe(ref.current); });
   useEffect(() => {
     // the host model builds its parts over a few frames: convert once everything is mounted
     let n = 0;
     const tick = () => {
       if (n++ < 8) return requestAnimationFrame(tick);
-      floorClamp(ref.current); updateRopes(ref.current); convert();
+      floorClamp(ref.current); updateRopes(ref.current); trackCam(ref.current, camera); convert();
       advance(performance.now());
       continueRender(h);
     };

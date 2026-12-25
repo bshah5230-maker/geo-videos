@@ -110,6 +110,10 @@ const fireTex = (col: string, amount: number, round: boolean, seed: number, mood
     const H = 330 * amount;
     if (mood === 'flicker') {
       // small, ragged, leaning tongues with gaps between them: a fire that might go out
+      if (amount < 0.06) {   // all that is left: one tiny flame
+        g.save(); g.translate(256, 445); g.rotate((rnd() - 0.5) * 0.3); tongue(0, 0, 330 * Math.max(0.04, amount) * 1.6, 22, `#${c.getHexString()}`); tongue(2, 0, 330 * Math.max(0.04, amount), 11, hot); g.restore();
+        return;
+      }
       for (let i = 0; i < 4; i++) { g.save(); g.translate(120 + i * 90 + rnd() * 30, 445); g.rotate((rnd() - 0.5) * 0.7); tongue(0, 0, H * (0.3 + rnd() * 0.7), 26 + rnd() * 14, `#${c.getHexString()}`); tongue(4, 0, H * (0.2 + rnd() * 0.35), 15, hot); g.restore(); }
       return;
     }

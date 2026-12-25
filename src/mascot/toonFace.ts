@@ -2,7 +2,7 @@
 // a mouth with many shapes, and small extras (sweat, blush, marks). Every expression is a set of numbers, so two
 // expressions blend smoothly; discrete shapes (mouth type, eye type) cross-fade.
 export type MouthShape = 'smile' | 'grin' | 'o' | 'smirk' | 'wobble' | 'teeth' | 'pout' | 'flat';
-export type EyeShape = 'round' | 'happy' | 'spiral';
+export type EyeShape = 'round' | 'happy' | 'spiral' | 'squeeze';
 export type FaceParams = {
   eye: EyeShape;
   open: number; // eye height scale (1 = normal, 1.3 = wide)
@@ -50,6 +50,12 @@ export const EXPRESSIONS: Record<string, Partial<FaceParams>> = {
   scared: {open: 1.25, pupil: 0.6, browY: 22, browL: -24, browR: -24, mouth: 'wobble', mw: 0.8, mcurve: -0.6},
   scaredSad: {open: 1.18, pupil: 0.62, browY: 18, browL: -28, browR: -28, mouth: 'pout', mw: 0.65, mcurve: -1},
   // effort: brows pushed up and together, eyes narrowed, teeth gritted (not angry)
+  // eyes squeezed shut with effort (> <), teeth gritted
+  effort: {eye: 'squeeze', browY: 10, browL: -12, browR: -12, mouth: 'teeth', mw: 1.05, mcurve: -0.2, mopen: 0.45},
+  // focused, set on a goal (not angry): level brows, steady eyes, a firm small mouth
+  focus: {open: 1.0, pupil: 0.95, lidL: 0.12, lidR: 0.12, browY: 2, browL: 3, browR: 3, mcurve: 0.05, mw: 0.7},
+  relief: {open: 0.75, lidL: 0.3, lidR: 0.3, browY: 10, browL: -10, browR: -10, mouth: 'smile', mcurve: 0.55, mw: 0.85},
+  calm: {open: 0.85, lidL: 0.22, lidR: 0.22, browY: 4, browL: -3, browR: -3, mcurve: 0.25, mw: 0.7},
   strain: {open: 0.92, pupil: 0.85, lidL: 0.28, lidR: 0.28, browY: 8, browL: -16, browR: -16, mouth: 'teeth', mw: 0.95, mcurve: -0.15, mopen: 0.35},
   sad: {open: 1.0, pupil: 0.9, lidL: 0.22, lidR: 0.22, browY: 12, browL: -26, browR: -26, mouth: 'pout', mw: 0.7, mcurve: -0.9},
 };
@@ -107,6 +113,12 @@ export const drawFace = (g: CanvasRenderingContext2D, f: FaceParams, opt: {ink: 
         g.quadraticCurveTo(x, EY + 26, x + 60, EY + 10);
       }
       g.stroke();
+      return;
+    }
+    if (f.eye === 'squeeze') {   // > <: shut tight
+      g.strokeStyle = ink; g.lineWidth = 24; g.lineCap = 'round'; g.lineJoin = 'round';
+      const d = i === 0 ? 1 : -1;
+      g.beginPath(); g.moveTo(x - 52 * d, EY - 34); g.lineTo(x + 40 * d, EY); g.lineTo(x - 52 * d, EY + 34); g.stroke();
       return;
     }
     if (f.eye === 'spiral') {
