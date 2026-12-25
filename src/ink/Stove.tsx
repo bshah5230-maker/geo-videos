@@ -252,7 +252,8 @@ export const StoveModel: React.FC<{c: StoveChar}> = ({c}) => {
   const lid = Math.max(0, Math.min(0.9, f.lid ?? 0.25));
   // eyes shut (upper lid nearly down and lower lid up): one solid iron lid over the whole eye, nothing shows through,
   // and a curved crease (an upside-down U: a happy closed eye)
-  const shut = (f.lid ?? 0.25) + (f.low ?? 0) >= 1.3;
+  const shut = (f.lid ?? 0.25) >= 0.8 || (f.lid ?? 0.25) + (f.low ?? 0) >= 1.3;   // lids this far down are closed: solid iron, no pupil shows
+  const happyShut = (f.lid ?? 0.25) + (f.low ?? 0) >= 1.3 && (f.low ?? 0) > 0.2;
   const brow = f.brow ?? 0;
   const hs = d.handle.s ?? 1;
   const top = y0 + b.h + (d.extras?.top ? 0.03 : 0);
@@ -311,7 +312,8 @@ export const StoveModel: React.FC<{c: StoveChar}> = ({c}) => {
               <mesh scale={[1, 1.22, 0.4]}><sphereGeometry args={[es, 32, 22]} /><W c={d.eye} /></mesh>
               {shut && <>
                 <mesh scale={[1.07, 1.29, 0.56]}><sphereGeometry args={[es, 32, 22]} /><W c={d.iron} /></mesh>
-                <mesh position={[0, -es * 0.28, es * 0.5]} rotation={[0, 0, 0]}><torusGeometry args={[es * 0.62, es * 0.075, 8, 28, Math.PI]} /><W c="#140d0a" /></mesh>
+                {happyShut ? <mesh position={[0, -es * 0.28, es * 0.5]} rotation={[0, 0, 0]}><torusGeometry args={[es * 0.62, es * 0.075, 8, 28, Math.PI]} /><W c="#140d0a" /></mesh>
+                  : <mesh position={[0, es * 0.75, es * 0.54]} rotation={[0, 0, Math.PI * 1.225]}><torusGeometry args={[es * 0.9, es * 0.07, 8, 28, Math.PI * 0.55]} /><W c="#140d0a" /></mesh>}
               </>}
               {!shut && <mesh userData={{ink: false}} position={[look[0] * es * 0.32, look[1] * es * 0.36 - es * 0.04, es * 0.36]} scale={[1, 1.18, 0.35]}><sphereGeometry args={[es * (0.42 + (f.pupil ?? 0.5) * 0.22), 22, 16]} /><W c={d.pupil} /></mesh>}
               {!shut && <mesh userData={{ink: false}} position={[look[0] * es * 0.32 + es * 0.16, look[1] * es * 0.36 + es * 0.18, es * 0.45]}><sphereGeometry args={[es * 0.12, 10, 8]} /><meshBasicMaterial color="#ffffff" /></mesh>}

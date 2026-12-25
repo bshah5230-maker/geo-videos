@@ -16,10 +16,16 @@ def colour_lock(o, alb):
     m = cv2.erode(m, np.ones((3, 3), np.uint8)); w = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 0.8)[..., None]
     la = (a * LUMW).sum(2, keepdims=True) + 1e-4; lf = (f * LUMW).sum(2, keepdims=True)
     s = lf / la
-    cap = np.minimum(1.05, 0.86 / (a.max(2, keepdims=True) + 1e-4))   # light and warmth, but never bleached towards white
-    sc = np.minimum(s, cap)
+    # light and shade scale the authored colour with a soft shoulder (soft shadows and warm highlights stay,
+    # but a hot light can't burn it to white); the light's own colour is kept as a warm cast
+    am = a.max(2, keepdims=True) + 1e-4
+    v = am * s; k0, top = 0.5, 0.94
+    vk = np.where(v < k0, v, k0 + (top - k0) * (1 - np.exp(-(v - k0) / (top - k0))))
+    sc = vk / am
     tint = f / np.maximum(lf, 1e-4) * la                             # the light's colour cast at the albedo's brightness
-    lock = (a * 0.8 + tint * 0.2) * sc
+    sat_a = (am - a.min(2, keepdims=True)) / am                      # pale parts (the pearl) take more of the warm light
+    tw = 0.25 + 0.25 * (1 - np.clip(sat_a * 2, 0, 1))
+    lock = (a * (1 - tw) + tint * tw) * sc
     out = f * (1 - w) + np.clip(lock, 0, 1) * w
     return (np.clip(out, 0, 1) * 255).astype(np.uint8), (m > 0)
 

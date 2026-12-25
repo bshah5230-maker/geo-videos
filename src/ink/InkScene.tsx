@@ -13,7 +13,7 @@ import {StoveModel, type StoveChar, type StoveFace} from './Stove';
 
 type V3 = [number, number, number];
 export type InkObj = {
-  kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'sign' | 'rope' | 'beam' | 'lever' | 'spark' | 'cutwall'
+  kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'sign' | 'rope' | 'beam' | 'lever' | 'spark' | 'flame' | 'cutwall'
     | 'tube' | 'window' | 'stairs' | 'wheel' | 'quad' | 'slab' | 'motes' | 'sheet';
   pos?: V3; rot?: V3; scale?: V3 | number; color?: string; glow?: number; paint?: boolean; ink?: boolean; opacity?: number;
   tex?: TexKind; rep?: [number, number]; // surface wear texture and how often it repeats
@@ -31,6 +31,8 @@ export type InkObj = {
   anchor?: string; // this object is a named anchor (e.g. the free end of a rope, moved by its keys)
   dialKeys?: {t: number; value: number; text: string}[]; // a dial that changes during the shot
   coil?: {at: V3; r?: number}; // rope: spare length lies coiled on the floor here, and pays out as the ends move apart
+  seed?: number; // flame: which ragged shape
+  twoSided?: boolean; // sign: the same face on the back (a hanging sign)
   motes?: {n: number; box: [V3, V3]; vel: V3; size?: number; seed?: number}; // kind 'motes': dust carried by the wind
   size?: number[]; // kind-specific sizes
   points?: V3[]; // rope path
@@ -346,7 +348,7 @@ const normalMat = (side: THREE.Side) => new THREE.ShaderMaterial({side,
   fragmentShader: `varying vec3 vn; void main(){ vec3 n = normalize(vn); if (!gl_FrontFacing) n = -n; gl_FragColor = vec4(n * 0.5 + 0.5, 1.0); }`});
 const auxify = (root: THREE.Object3D, p: InkProps) => {
   const meshes: THREE.Mesh[] = [];
-  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.isOutline) meshes.push(m); });
+  root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.isOutline) meshes.push(m); if ((o as THREE.Sprite).isSprite) o.visible = false; });   // sprites (flames) are pure light: no ink
   auxCache.dm ??= depthMat(p.depthRange?.[0] ?? 0.05, p.depthRange?.[1] ?? 60);
   root.traverse((o) => { if (o.userData.charRoot) o.traverse((c) => { c.userData.isChar = true; }); });
   root.traverse((o) => { if (o.userData.crispRoot) o.traverse((c) => { c.userData.crisp = true; }); });
@@ -416,7 +418,8 @@ const Obj: React.FC<{o: InkObj; idx?: number}> = ({o, idx}) => {
       case 'cone': return <mesh userData={{...ud, ink: false}}><coneGeometry args={[sz[0] ?? 1, sz[1] ?? 2, 40, 1, true]} /><meshBasicMaterial color={o.color} transparent opacity={o.opacity ?? 0.2} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} /></mesh>;
       case 'torus': return <mesh userData={ud} castShadow><torusGeometry args={[sz[0] ?? 1, sz[1] ?? 0.1, 16, 64, sz[2] ?? Math.PI * 2]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'beam': return <mesh userData={{...ud, ink: false}}><cylinderGeometry args={[sz[0] ?? 0.02, sz[0] ?? 0.02, sz[1] ?? 1, 8]} /><meshBasicMaterial color={o.color} toneMapped={false} /></mesh>;
-      case 'spark': return <mesh userData={{...ud, ink: false}} rotation={sz[1] ? [Math.PI / 2, 0, 0] : undefined}>{sz[1] ? <cylinderGeometry args={[sz[0], sz[0] * 0.4, sz[1], 6]} /> : <sphereGeometry args={[sz[0] ?? 0.03, 10, 8]} />}<meshBasicMaterial color={new THREE.Color(o.color).multiplyScalar(o.glow ?? 3)} toneMapped={false} /></mesh>;
+      case 'flame': return <FlameSprite o={o} />;
+      case 'spark': return <mesh userData={{...ud, ink: false, inkSkip: true}} rotation={sz[1] ? [Math.PI / 2, 0, 0] : undefined}>{sz[1] ? <cylinderGeometry args={[sz[0], sz[0] * 0.4, sz[1], 6]} /> : <sphereGeometry args={[sz[0] ?? 0.03, 10, 8]} />}<meshBasicMaterial color={new THREE.Color(o.color).multiplyScalar(o.glow ?? 3)} toneMapped={false} /></mesh>;
       case 'cup': return (
         <group>
           <mesh userData={ud} castShadow><cylinderGeometry args={[0.055, 0.045, 0.11, 28, 1, true]} /><meshStandardMaterial color={o.color} side={THREE.DoubleSide} /></mesh>
@@ -543,6 +546,37 @@ const Dial: React.FC<{o: InkObj}> = ({o}) => {
 };
 
 // a metal sign with big letters: painted (dark plate, light paint, rivets) or lit (a light box: the letters glow)
+// a soft, ragged tongue of flame: a camera-facing sprite (additive light, no outline), its own shape per seed
+const flameTexCache = new Map<number, THREE.Texture>();
+const raggedFlameTex = (seed: number) => {
+  if (flameTexCache.has(seed)) return flameTexCache.get(seed)!;
+  const t = canvasTex(256, 512, (g, rnd) => {
+    g.clearRect(0, 0, 256, 512);
+    const img = g.createImageData(256, 512); const d = img.data;
+    const ph = [rnd() * 6.3, rnd() * 6.3, rnd() * 6.3];
+    for (let y = 0; y < 512; y++) for (let x = 0; x < 256; x++) {
+      const v = y / 511, u = (x - 128) / 128;                 // v: 0 tip (top) .. 1 base
+      const w = 0.18 + 0.75 * Math.pow(v, 0.7) * (1 - 0.35 * v);  // teardrop width, widest low down
+      const rag = 0.16 * Math.sin(v * 17 + ph[0] + u * 3) + 0.1 * Math.sin(v * 41 + ph[1]) + 0.07 * Math.sin(v * 83 + ph[2] + u * 9);
+      const e = Math.abs(u) / Math.max(0.05, w + rag * (1 - v * 0.6));
+      const tip = Math.min(1, v * 6);                          // soft ragged tip
+      let a = Math.max(0, 1 - e) ** 0.6 * tip * Math.min(1, (1 - v) * 8);
+      a *= 0.75 + 0.25 * Math.sin(x * 0.11 + y * 0.07 + ph[0]);
+      const core = Math.max(0, 1 - e * 1.6) * v;
+      const i = (y * 256 + x) * 4;
+      d[i] = 255; d[i + 1] = Math.min(255, 120 + 135 * core + 60 * (1 - v)); d[i + 2] = Math.min(255, 30 + 200 * core * core); d[i + 3] = Math.min(255, a * 255);
+    }
+    g.putImageData(img, 0, 0);
+  });
+  flameTexCache.set(seed, t); return t;
+};
+const FlameSprite: React.FC<{o: InkObj}> = ({o}) => {
+  const tex = useMemo(() => raggedFlameTex(o.seed ?? 1), [o.seed]);
+  const sz = o.size ?? [0.5, 1];
+  const v = o.vis ?? [0, 1e9]; const u = Math.max(0, Math.min(1, (inkClock.t - v[0]) / Math.max(1e-3, v[1] - v[0])));
+  const fade = Math.min(1, u * 6) * Math.min(1, (1 - u) * 2.5);   // swells in, burns out
+  return <sprite userData={{ink: false, inkSkip: true}} scale={[sz[0], sz[1] ?? sz[0] * 2, 1]}><spriteMaterial map={tex} color={new THREE.Color(o.color ?? '#ffffff').multiplyScalar(o.glow ?? 1.6)} transparent opacity={(o.opacity ?? 0.9) * fade} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} /></sprite>;
+};
 const Sign: React.FC<{o: InkObj}> = ({o}) => {
   const [w, h, d] = [o.size?.[0] ?? 1.6, o.size?.[1] ?? 0.45, o.size?.[2] ?? 0.06];
   const H = Math.round(1024 * h / w);
@@ -572,6 +606,13 @@ const Sign: React.FC<{o: InkObj}> = ({o}) => {
       </mesh>
       {o.lit && letters && <mesh userData={{ink: false, inkKeepMat: true}} position={[0, 0, d / 2 + 0.008]}><planeGeometry args={[w, h]} />
         <meshBasicMaterial map={letters} transparent alphaTest={0.3} color={new THREE.Color('#ffffff').multiplyScalar(keyLin(o.glowKeys, inkClock.t, o.glow ?? 1.3))} toneMapped={false} /></mesh>}
+      {o.twoSided && <group rotation={[0, Math.PI, 0]}>
+        <mesh userData={{ink: false, inkKeepMat: !!o.lit}} position={[0, 0, d / 2 + 0.004]}><planeGeometry args={[w, h]} />
+          {o.lit ? <meshBasicMaterial map={face} toneMapped={false} /> : <meshStandardMaterial map={face} />}
+        </mesh>
+        {o.lit && letters && <mesh userData={{ink: false, inkKeepMat: true}} position={[0, 0, d / 2 + 0.008]}><planeGeometry args={[w, h]} />
+          <meshBasicMaterial map={letters} transparent alphaTest={0.3} color={new THREE.Color('#ffffff').multiplyScalar(keyLin(o.glowKeys, inkClock.t, o.glow ?? 1.3))} toneMapped={false} /></mesh>}
+      </group>}
     </group>
   );
 };
