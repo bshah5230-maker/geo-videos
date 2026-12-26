@@ -26,10 +26,12 @@ def edges(ids, nrm, d, near, far, crease=0.33):
         ida, idb = ids[a], ids[b]
         jump = np.abs(za - zb) / np.minimum(za, zb)
         diffid = ida != idb
+        off = (ida == 0) & (idb == 0)   # both pixels belong to ink-off things (soft volumes, sky): no line between them
         nd = np.linalg.norm(nrm[a] - nrm[b], axis=2) / 255.0
         w = np.where(diffid, np.where(jump > 0.06, 1.0, 0.6), 0.0)
         w = np.maximum(w, np.where(~diffid & (jump > 0.12), 0.85, 0.0))
         w = np.maximum(w, np.where(~diffid & (nd > crease), 0.38, 0.0))
+        w = np.where(off, 0.0, w)
         # put the line on the nearer pixel
         na = za <= zb
         Ea = np.where(na, w, 0); Eb = np.where(~na, w, 0)

@@ -6,7 +6,8 @@ name: Render ink shots (parallel)
 #    "shots": [{"props": "path/shot1.json", "frames": "0-47", "ink": "path/ink_{:04d}.json", "mode": "full", "mood": 86}, ...]}
 # mood (optional): the shot's target average brightness 0-255, applied as one grade for the whole shot.
 # Paths are relative to the manifest's folder. mode: "full" (camera moves) or "locked" (camera still: this
-# shot's background is rendered once and only what moves is re-rendered; nothing is shared between shots).
+# shot's background is rendered once and only what moves is re-rendered; nothing is shared between shots), or
+# "raw" (quick rough: the plain 3D render with no ink or paint pass; "ink" is not needed).
 #
 # One runner per shot, all at the same time. Like the puzzle workflow: everything passed between jobs is
 # encrypted (ARTIFACT_KEY or STORIES_TOKEN), logs never print story text, and the finished video is published
@@ -85,7 +86,14 @@ jobs:
           s=$(jq -c ".shots[${{ matrix.shot }}]" "_stories/$MAN")
           props="$dir/$(echo "$s" | jq -r .props)"; ink="$dir/$(echo "$s" | jq -r .ink)"
           frames=$(echo "$s" | jq -r .frames); mode=$(echo "$s" | jq -r '.mode // "full"')
-          python3 tools/ink2d/fastshot.py --bundle /tmp/bundle --props "$props" --frames "$frames" --ink "$ink" --out /tmp/out --mode "$mode" > /tmp/timing.txt
+          if [ "$mode" = "raw" ]; then   # quick rough: the plain 3D render, no ink or paint pass
+            mkdir -p /tmp/raw /tmp/out; t0=$(date +%s)
+            npx remotion render /tmp/bundle InkScene /tmp/raw --sequence --image-format=png --props="$props" --frames="$frames" --concurrency=2 --log=error --gl=swangle --timeout=240000
+            i=${frames%-*}; for f in $(ls /tmp/raw | sort -V); do mv "/tmp/raw/$f" "$(printf /tmp/out/f_%04d.png $i)"; i=$((i+1)); done
+            echo "{\"per_frame_s\": $(python3 -c "print(round(($(date +%s)-$t0)/max(1,$(ls /tmp/out | wc -l)),2))")}" > /tmp/timing.txt
+          else
+            python3 tools/ink2d/fastshot.py --bundle /tmp/bundle --props "$props" --frames "$frames" --ink "$ink" --out /tmp/out --mode "$mode" > /tmp/timing.txt
+          fi
           mood=$(echo "$s" | jq -r '.mood // empty')
           if [ -n "$mood" ]; then python3 tools/ink2d/mood_grade.py --dir /tmp/out --frames "$frames" --mood "$mood"; fi
           a=${frames%-*}
