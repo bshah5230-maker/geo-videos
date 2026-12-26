@@ -405,10 +405,10 @@ const inkify = (root: THREE.Object3D, p: InkProps) => {
     // as a dark ghost of the previous pose (the dark stripes that fanned out of moving parts)
     if (m.userData._ol) {
       const ol = m.children.find((c) => c.userData.isOutline) as THREE.Mesh | undefined;
-      if (ol && ol.geometry !== m.geometry) { m.remove(ol); m.userData._ol = false; m.userData._done = undefined; }
+      if (ol && ol.geometry !== m.geometry) { m.remove(ol); m.userData._ol = false; meshDone.delete(m); }
     }
-    if (m.material === m.userData._done) continue;
-    const src = m.material as THREE.MeshStandardMaterial;
+    if (m.material === meshDone.get(m)) continue;
+    const src = (matSrc.get(m.material as THREE.Material) ?? m.material) as THREE.MeshStandardMaterial;
     if (!src || (src as unknown as THREE.ShaderMaterial).isShaderMaterial) continue;
     if (!m.userData.inkKeepMat) {
       let nm = src.userData._toon as THREE.MeshToonMaterial | undefined;
@@ -421,9 +421,9 @@ const inkify = (root: THREE.Object3D, p: InkProps) => {
         });
         src.userData._toon = nm;
       }
-      m.material = nm;
+      matSrc.set(nm, src); m.material = nm;
     }
-    m.userData._done = m.material;
+    meshDone.set(m, m.material as THREE.Material);
     // ropes change shape every frame: a hull made once would stay behind as a dark ghost, so ropes get no hull
     if (m.userData._ol || m.userData.rope || p.outline === false || m.userData.ink === false || (src.transparent && src.opacity < 0.9) || src.alphaMap) continue;
     m.userData._ol = true;
@@ -467,6 +467,12 @@ const auxCache: {dm?: THREE.ShaderMaterial; nm?: Map<number, THREE.ShaderMateria
 const normalMat = (side: THREE.Side) => new THREE.ShaderMaterial({side,
   vertexShader: `varying vec3 vn; void main(){ vn = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
   fragmentShader: `varying vec3 vn; void main(){ vec3 n = normalize(vn); if (!gl_FrontFacing) n = -n; gl_FragColor = vec4(n * 0.5 + 0.5, 1.0); }`});
+// per-mesh pass bookkeeping kept outside userData: a part that re-renders gets a fresh userData object,
+// which used to lose the 'already converted' mark, so the next frame converted the converted material again
+// (colour-locked parts then dropped out of the albedo pass after the first frame, and ids changed every frame)
+const meshDone = new WeakMap<THREE.Object3D, THREE.Material>();   // the material this mesh was last given by a pass
+const matSrc = new WeakMap<THREE.Material, THREE.Material>();     // pass material -> the authored material it came from
+const meshIdk = new WeakMap<THREE.Object3D, number>(); let auxK = 0;
 const auxify = (root: THREE.Object3D, p: InkProps) => {
   const meshes: THREE.Mesh[] = [];
   root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.userData.isOutline) meshes.push(m); if ((o as THREE.Sprite).isSprite) o.visible = false; });   // sprites (flames) are pure light: no ink
@@ -475,9 +481,9 @@ const auxify = (root: THREE.Object3D, p: InkProps) => {
   root.traverse((o) => { if (o.userData.crispRoot) o.traverse((c) => { c.userData.crisp = true; }); });
   root.userData._k ??= 0;
   for (const m of meshes) {
-    if (m.material === m.userData._done) continue;
-    const src = m.material as THREE.Material & {blending?: number; opacity?: number; transparent?: boolean};
-    if (m.userData.inkSkip || (src.blending === THREE.AdditiveBlending) || (src.transparent && (src.opacity ?? 1) < 0.5)) { m.visible = false; m.userData._done = m.material; continue; }
+    if (m.material === meshDone.get(m)) continue;
+    const src = (matSrc.get(m.material as THREE.Material) ?? m.material) as THREE.Material & {blending?: number; opacity?: number; transparent?: boolean};
+    if (m.userData.inkSkip || (src.blending === THREE.AdditiveBlending) || (src.transparent && (src.opacity ?? 1) < 0.5)) { m.visible = false; meshDone.set(m, m.material as THREE.Material); continue; }
     const side = (src as THREE.MeshStandardMaterial).side ?? THREE.FrontSide;
     let out: THREE.Material;
     if (p.pass === 'albedo') {
@@ -500,9 +506,9 @@ const auxify = (root: THREE.Object3D, p: InkProps) => {
       out = new THREE.MeshBasicMaterial({color: m.userData.isChar || m.userData.rope || m.userData.crisp ? '#ffffff' : '#000000', side, toneMapped: false});
     } else if (p.pass === 'id') {
       // the id is fixed the first time a mesh is seen, so it stays the same on every frame
-      if (m.userData._idk === undefined) m.userData._idk = ++root.userData._k;
+      if (!meshIdk.has(m)) meshIdk.set(m, ++auxK);
       const gname = m.userData.inkGroup as string | undefined;
-      let kk = m.userData._idk as number; if (gname) { let gh = 0; for (const ch of gname) gh = (gh * 31 + ch.charCodeAt(0)) >>> 0; kk = 1000000 + (gh % 1000000); }
+      let kk = meshIdk.get(m) as number; if (gname) { let gh = 0; for (const ch of gname) gh = (gh * 31 + ch.charCodeAt(0)) >>> 0; kk = 1000000 + (gh % 1000000); }
       if (m.userData.ink === false && !m.userData.pane) out = new THREE.MeshBasicMaterial({color: '#000000', side, toneMapped: false});
       else {
         const h = (kk * 2654435761) >>> 0;
@@ -514,7 +520,7 @@ const auxify = (root: THREE.Object3D, p: InkProps) => {
     } else {
       out = auxCache.dm.clone(); (out as THREE.ShaderMaterial).side = side;
     }
-    m.material = out; m.userData._done = out;
+    matSrc.set(out, src); m.material = out; meshDone.set(m, out);
   }
 };
 // beauty pass: tag the window panes and glow so the 2D pass can find light sources is not needed (taken from colour)
