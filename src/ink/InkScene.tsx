@@ -15,7 +15,7 @@ type V3 = [number, number, number];
 export type InkObj = {
   kind: 'box' | 'rbox' | 'sphere' | 'cylinder' | 'cone' | 'torus' | 'plane' | 'cup' | 'chair' | 'wrench' | 'hammer' | 'dial' | 'sign' | 'rope' | 'beam' | 'lever' | 'spark' | 'flame' | 'rock' | 'cutwall'
     | 'tube' | 'window' | 'stairs' | 'wheel' | 'quad' | 'slab' | 'motes' | 'sheet'
-    | 'tufts' | 'ribbon';
+    | 'tufts' | 'ribbon' | 'poly' | 'lathe';
   pos?: V3; rot?: V3; scale?: V3 | number; color?: string; glow?: number; paint?: boolean; ink?: boolean; opacity?: number;
   tex?: TexKind; rep?: [number, number]; // surface wear texture and how often it repeats
   from?: string; to?: string; sag?: number; len?: number; snapT?: number; // rope between two named anchors ('beltL', 'handle'); len = rope length (slack below it), snapT = when it snaps tight
@@ -23,6 +23,8 @@ export type InkObj = {
   group?: string; // parts with the same group are inked as one shape (no lines between them)
   crisp?: boolean; // keep sharp in the 2D pass (no brush, e.g. a dial that must stay readable)
   hole?: [number, number][]; // slab: outline of a hole cut through it (x, y in the slab's plane)
+  outline?: [number, number][]; h?: number; // poly: flat outline (x, z) at height h (bend = radius of the ball it follows)
+  profile?: [number, number][]; // lathe: [radius, y] profile spun round y
   keys?: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; // animated objects (character clock)
   bend?: number; flutter?: number;
   vis?: [number, number]; // only there between these times (character clock)
@@ -567,6 +569,8 @@ const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRi
       case 'cutwall': return <CutWall o={o} />;
       case 'tube': return <Tube o={o} />;
       case 'slab': return <Slab o={o} />;
+      case 'poly': return <Poly o={o} ud={ud} />;
+      case 'lathe': return <Lathe o={o} ud={ud} />;
       case 'motes': return <Motes o={o} />;
       case 'sheet': return <Sheet o={o} ud={ud} />;
       case 'tufts': return <Tufts o={o} />;
@@ -858,6 +862,23 @@ const Motes: React.FC<{o: InkObj}> = ({o}) => {
   );
 };
 // a flat slab (wall layer) W x H x T with an arbitrary hole; UVs in metres so a repeating texture keeps its scale
+// a flat shape from an outline [[x, z], ...] lying on the ground at height h; with bend = R it follows a ball of radius R (drops by d²/2R)
+const Poly: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
+  const pts = o.outline ?? [], h = o.h ?? 0, bend = o.bend ?? 0;
+  const g = useMemo(() => {
+    const sh = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, z)));
+    const geo = new THREE.ShapeGeometry(sh, 1); const p = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getY(i); p.setXYZ(i, x, h - (bend > 0 ? (x * x + z * z) / (2 * bend) : 0), z); }
+    p.needsUpdate = true; geo.computeVertexNormals(); return geo;
+  }, [JSON.stringify(pts), h, bend]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <mesh userData={ud} geometry={g} receiveShadow><M c={o.color} glow={o.glow} o={o.opacity ?? 1} two /></mesh>;
+};
+// a turned shape (a profile [[radius, y], ...] spun round the y axis)
+const Lathe: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
+  const prof = o.profile ?? [];
+  const g = useMemo(() => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 48), [JSON.stringify(prof)]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <mesh userData={ud} geometry={g} castShadow receiveShadow><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} rough={o.rough} two /></mesh>;
+};
 const Slab: React.FC<{o: InkObj}> = ({o}) => {
   const [Wd, Hd, T] = [o.size?.[0] ?? 4, o.size?.[1] ?? 3, o.size?.[2] ?? 0.2];
   const g = useMemo(() => {
