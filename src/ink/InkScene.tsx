@@ -23,6 +23,9 @@ export type InkObj = {
   group?: string; // parts with the same group are inked as one shape (no lines between them)
   crisp?: boolean; // keep sharp in the 2D pass (no brush, e.g. a dial that must stay readable)
   hole?: [number, number][]; // slab: outline of a hole cut through it (x, y in the slab's plane)
+  imgRot?: V3; // sphere with arc + img: the picture's ball is turned by this (Euler) relative to the mesh
+  touch?: [number, number][]; // contact check: during these times a hand must touch it (nothing a character uses moves by itself)
+  rest?: [number, number][]; // contact check: during these times it must rest on the ground (no hovering)
   outline?: [number, number][]; h?: number; // poly: flat outline (x, z) at height h (bend = radius of the ball it follows)
   profile?: [number, number][]; // lathe: [radius, y] profile spun round y
   keys?: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; // animated objects (character clock)
@@ -503,14 +506,14 @@ const M: React.FC<{c?: string; glow?: number; o?: number; t?: TexKind; r?: [numb
   if (emap) return <meshStandardMaterial color={c} map={map} emissive={ec} emissiveMap={emap} emissiveIntensity={eg} transparent={o < 1} opacity={o} roughness={rough ?? 1} flatShading={!!flat} side={two ? THREE.DoubleSide : THREE.FrontSide} />;
   return <meshStandardMaterial color={c} map={map} emissive={glow ? c : '#000000'} emissiveIntensity={glow} transparent={o < 1} opacity={o} roughness={rough ?? 1} flatShading={!!flat} side={two ? THREE.DoubleSide : THREE.FrontSide} />;
 };
-type RigDef = {id: string; keys: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; vis?: [number, number]; noContact?: boolean};
+type RigDef = {id: string; keys: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; vis?: [number, number]; noContact?: boolean; touch?: [number, number][]; rest?: [number, number][]};
 // a rig: many objects that move together (a character built from parts): one keyed transform for all of them
 const RigGroup: React.FC<{r: RigDef; children?: React.ReactNode}> = ({r, children}) => {
   const t = inkClock.t; let pos: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], sc: V3 = [1, 1, 1];
   const hp = r.keys.filter((k) => k.pos); if (hp.length) pos = crV(hp, (k) => k.pos!, t);
   const hr = r.keys.filter((k) => k.rot); if (hr.length) { const [a, b, u] = seg(hr, t); rot = lerpV(a.rot!, b.rot!, u); }
   const hs = r.keys.filter((k) => k.scale); if (hs.length) { const [a, b, u] = seg(hs, t); sc = lerpV(a.scale!, b.scale!, u); }
-  return <group userData={{contact: r.noContact ? undefined : `rig:${r.id}`, contactMoving: true}} position={pos} rotation={rot} scale={sc}>{children}</group>;
+  return <group userData={{contact: r.noContact ? undefined : `rig:${r.id}`, contactMoving: true, touchCfg: r.touch, restCfg: r.rest}} position={pos} rotation={rot} scale={sc}>{children}</group>;
 };
 const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRig}) => {
   let sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];
@@ -522,6 +525,7 @@ const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRi
       case 'box': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
       case 'rbox': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1, 2, 2, 2]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'plane': return <mesh userData={{...ud, ink: false}} receiveShadow rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[sz[0] ?? 10, sz[1] ?? 10]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
+      case 'sphere': if (o.arc && o.img) return <ArcImgSphere o={o} ud={ud} />;
       case 'sphere': return <mesh userData={ud} castShadow receiveShadow><sphereGeometry args={o.arc ? [sz[0] ?? 0.5, sz[1] ?? 96, sz[2] ?? 64, o.arc[0], o.arc[1], o.arc[2] ?? 0, o.arc[3] ?? Math.PI] : [sz[0] ?? 0.5, 40, 28]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} two={!!o.arc} et={o.etex} eg={o.eglow} ec={o.ecolor} img={o.img} eimg={o.eimg} /></mesh>;
       case 'rock': return <RockMesh o={o} ud={ud} />;
       case 'cylinder': return <mesh userData={ud} castShadow receiveShadow><cylinderGeometry args={[sz[0] ?? 0.5, sz[1] ?? sz[0] ?? 0.5, sz[2] ?? 1, 36]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
@@ -618,7 +622,7 @@ const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRi
     const hp = o.keys.filter((k) => k.pos); if (hp.length) pos = crV(hp, (k) => k.pos, t);
     const hr = o.keys.filter((k) => k.rot); if (hr.length) { const [a, b, u] = seg(hr, t); rot = lerpV(a.rot!, b.rot!, u); }
   }
-  return <group userData={{attachCfg: o.attach ? o : undefined, contact: inRig || o.noContact || o.kind === 'motes' || o.kind === 'cone' || o.kind === 'spark' ? undefined : `obj${idx ?? ''}:${o.kind}`, contactMoving: !!(o.keys?.length || o.attach), contactAttached: o.attach}} position={pos} rotation={rot ? [rot[0], rot[1], rot[2]] : undefined} scale={sc as V3}>{body}</group>;
+  return <group userData={{touchCfg: o.touch, restCfg: o.rest, attachCfg: o.attach ? o : undefined, contact: inRig || o.noContact || o.kind === 'motes' || o.kind === 'cone' || o.kind === 'spark' ? undefined : `obj${idx ?? ''}:${o.kind}`, contactMoving: !!(o.keys?.length || o.attach), contactAttached: o.attach}} position={pos} rotation={rot ? [rot[0], rot[1], rot[2]] : undefined} scale={sc as V3}>{body}</group>;
 };
 
 const Dial: React.FC<{o: InkObj}> = ({o}) => {
@@ -872,6 +876,26 @@ const Poly: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
     p.needsUpdate = true; geo.computeVertexNormals(); return geo;
   }, [JSON.stringify(pts), h, bend]); // eslint-disable-line react-hooks/exhaustive-deps
   return <mesh userData={ud} geometry={g} receiveShadow><M c={o.color} glow={o.glow} o={o.opacity ?? 1} two /></mesh>;
+};
+// part of a ball wearing a whole-ball picture: its texture coordinates are those of the full ball, so the picture lines up with a full ball under it
+const ArcImgSphere: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
+  const sz = o.size ?? [0.5]; const a = o.arc!;
+  const g = useMemo(() => {
+    const ps = a[0], pl = a[1], ts = a[2] ?? 0, tl = a[3] ?? Math.PI;
+    const geo = new THREE.SphereGeometry(sz[0] ?? 0.5, sz[1] ?? 96, sz[2] ?? 64, ps, pl, ts, tl);
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    if (o.imgRot) {   // the picture belongs to a ball turned by imgRot relative to this mesh: texture coordinates from each point's direction in that ball's frame
+      const qi = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.imgRot[0], o.imgRot[1], o.imgRot[2])).invert();
+      const pos = geo.attributes.position as THREE.BufferAttribute; const d = new THREE.Vector3();
+      for (let i = 0; i < uv.count; i++) {
+        d.fromBufferAttribute(pos, i).normalize().applyQuaternion(qi);
+        const th = Math.acos(Math.max(-1, Math.min(1, d.y))); let ph = Math.atan2(d.z, -d.x); if (ph < 0) ph += 2 * Math.PI;
+        uv.setXY(i, ph / (2 * Math.PI), 1 - th / Math.PI);
+      }
+    } else for (let i = 0; i < uv.count; i++) uv.setXY(i, (ps + uv.getX(i) * pl) / (2 * Math.PI), 1 - (ts + (1 - uv.getY(i)) * tl) / Math.PI);
+    uv.needsUpdate = true; return geo;
+  }, [JSON.stringify(sz), JSON.stringify(a), JSON.stringify(o.imgRot)]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <mesh userData={ud} geometry={g} castShadow receiveShadow><M c={o.color} glow={o.glow} o={o.opacity} rough={o.rough} two img={o.img} eimg={o.eimg} eg={o.eglow} ec={o.ecolor} /></mesh>;
 };
 // a turned shape (a profile [[radius, y], ...] spun round the y axis)
 const Lathe: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
@@ -1297,7 +1321,7 @@ const insideCount = (pts: THREE.Vector3[], targets: THREE.Mesh[]) => {
 };
 const contactProbe = (root: THREE.Object3D) => {
   root.updateMatrixWorld(true);
-  const groups: {name: string; moving: boolean; attached?: string; ms: THREE.Mesh[]; box: THREE.Box3}[] = [];
+  const groups: {name: string; moving: boolean; attached?: string; ms: THREE.Mesh[]; box: THREE.Box3; touch?: [number, number][]}[] = [];
   root.traverse((o) => {
     if (!o.userData.contact || !o.visible) return;
     const ms = meshesOf(o).filter((m) => !m.userData.rope);
@@ -1305,7 +1329,7 @@ const contactProbe = (root: THREE.Object3D) => {
     const box = boxOf(ms), sz = box.getSize(new THREE.Vector3());
     // thin still things (floor plates, signs) are surfaces to stand or lean on, not bodies
     if (!o.userData.contactMoving && Math.min(sz.x, sz.y, sz.z) < 0.03) return;
-    groups.push({name: o.userData.contact, moving: !!o.userData.contactMoving, attached: o.userData.contactAttached, ms, box});
+    groups.push({name: o.userData.contact, moving: !!o.userData.contactMoving, attached: o.userData.contactAttached, ms, box, touch: o.userData.touchCfg});
   });
   const chars = groups.filter((g) => g.name === 'host' || g.name.startsWith('stove') || g.name.startsWith('rig:'));
   const hits: [string, string, number][] = [];
@@ -1316,6 +1340,8 @@ const contactProbe = (root: THREE.Object3D) => {
       const isChar = (g: typeof A) => g.name === 'host' || g.name.startsWith('stove') || g.name.startsWith('rig:');
       if (!isChar(A) && !isChar(B) && !(A.moving && B.moving)) continue;   // props only matter against characters or each other while moving
       if (A.attached || B.attached) { const att = A.attached ? A : B, other = A.attached ? B : A; if (isChar(other)) continue; }   // held / tied-on things touch their owner
+      const touching = (g: typeof A) => { const w = g.touch; return !!w && w.some(([a0, b0]) => inkClock.t >= a0 && inkClock.t < b0); };
+      if ((touching(A) && B.name === 'host') || (touching(B) && A.name === 'host')) continue;   // in his hands right now: the touch check covers it
       if (!A.box.intersectsBox(B.box)) continue;
       const n = insideCount(samplePts(A.ms), B.ms) + insideCount(samplePts(B.ms), A.ms);
       if (n >= 2) hits.push([A.name, B.name, n]);
@@ -1351,6 +1377,37 @@ const contactProbe = (root: THREE.Object3D) => {
     if (g.box.min.y >= -0.04) continue;
     let low = Infinity; for (const q of samplePts(g.ms, 400)) low = Math.min(low, q.y);
     if (low < -0.04) hits.push([g.name, 'floor', Math.round(-low * 100)]);
+  }
+  // things a character is using must be in a hand; things meant to rest on the ground must not hover
+  {
+    const hands: THREE.Vector3[] = [];
+    root.traverse((h) => { if (h.userData.anchor === 'handL' || h.userData.anchor === 'handR') hands.push(new THREE.Vector3().setFromMatrixPosition(h.matrixWorld)); });
+    const inWin = (w?: [number, number][]) => !!w && w.some(([a, b]) => inkClock.t >= a && inkClock.t < b);
+    root.traverse((o) => {
+      const tw = o.userData.touchCfg as [number, number][] | undefined, rw = o.userData.restCfg as [number, number][] | undefined;
+      if ((!inWin(tw) && !inWin(rw)) || !o.visible) return;
+      const ms = meshesOf(o); if (!ms.length) return;
+      const pts = samplePts(ms, 200); const nm = (o.userData.contact as string) ?? 'prop';
+      if (inWin(tw) && hands.length) {
+        // nearest point on the surface itself (corner points alone would miss a hand in the middle of a long board)
+        let d = Infinity; const tri = new THREE.Triangle(), cp = new THREE.Vector3(), va = new THREE.Vector3(), vb = new THREE.Vector3(), vc = new THREE.Vector3();
+        for (const m of ms) {
+          const g = m.geometry as THREE.BufferGeometry; const pos = g.attributes.position as THREE.BufferAttribute; const idx = g.index;
+          const n = idx ? idx.count : pos.count;
+          for (let i = 0; i + 2 < n; i += 3) {
+            const ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
+            va.fromBufferAttribute(pos, ia).applyMatrix4(m.matrixWorld); vb.fromBufferAttribute(pos, ib).applyMatrix4(m.matrixWorld); vc.fromBufferAttribute(pos, ic).applyMatrix4(m.matrixWorld);
+            tri.set(va, vb, vc); for (const h of hands) { tri.closestPointToPoint(h, cp); d = Math.min(d, cp.distanceTo(h)); }
+          }
+        }
+        if (d > 0.1) hits.push([nm, 'hand-gap', Math.round(d * 100)]);
+      }
+      if (inWin(rw) && ball) {
+        const c = new THREE.Vector3(ball[0], ball[1], ball[2]); let low = Infinity;
+        for (const q of pts) low = Math.min(low, q.distanceTo(c) - ball[3]);
+        if (low > 0.06) hits.push([nm, 'hovers', Math.round(low * 100)]);
+      }
+    });
   }
   const anchors: Record<string, number[]> = {};
   root.traverse((o) => { if (o.userData.anchor) { const v = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld); anchors[o.userData.anchor] = [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)]; } });

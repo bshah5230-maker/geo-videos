@@ -1,5 +1,5 @@
 # Contact check (generic tool, no story content): renders a shot tiny and fast with the engine's contact probe on,
-# and reports every frame where characters, ropes or moving props go inside each other (or below the floor).
+# and reports every frame where characters, ropes or moving props go inside each other (or below the floor). Also: a hand must touch anything a character is using (props with "touch" times), and props with "rest" times must not hover.
 # Usage: python3 contact_check.py --bundle B --props shot.json --frames a-b [--out report.json]
 import argparse, json, os, re, subprocess, sys
 
@@ -39,10 +39,10 @@ def ranges(per_frame, fps):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('--bundle'); ap.add_argument('--props'); ap.add_argument('--frames'); ap.add_argument('--out', default=None)
+    ap.add_argument('--bundle'); ap.add_argument('--props'); ap.add_argument('--frames'); ap.add_argument('--out', default=None); ap.add_argument('--work', default='/tmp/contact_work')
     A = ap.parse_args()
     props = json.load(open(A.props))
-    per = check(A.bundle, props, A.frames)
+    per = check(A.bundle, props, A.frames, A.work)
     rep = {'frames_checked': len(per), 'problems': ranges(per, props.get('fps', 24))}
     if A.out: json.dump(rep, open(A.out, 'w'), indent=1)
     print(json.dumps(rep, indent=1))
