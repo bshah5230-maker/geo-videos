@@ -47,6 +47,7 @@ export const EXPRESSIONS: Record<string, Partial<FaceParams>> = {
   think: {lidL: 0.2, lidR: 0.2, browRaise: [24, 0], mouth: 'flat', mw: 0.7, mx: -14},
   // film expressions: no marks or drops, the eyes, brows and mouth carry it
   panic: {open: 1.45, pupil: 0.42, browY: 14, browL: -20, browR: -20, mouth: 'o', mopen: 0.8, mw: 0.7},
+  scream: {open: 1.5, pupil: 0.38, browY: 26, browL: -28, browR: -28, mouth: 'o', mopen: 1.25, mw: 1.15},   // terror: mouth wide open
   scared: {open: 1.25, pupil: 0.6, browY: 22, browL: -24, browR: -24, mouth: 'wobble', mw: 0.8, mcurve: -0.6},
   scaredSad: {open: 1.18, pupil: 0.62, browY: 18, browL: -28, browR: -28, mouth: 'pout', mw: 0.65, mcurve: -1},
   // effort: brows pushed up and together, eyes narrowed, teeth gritted (not angry)
