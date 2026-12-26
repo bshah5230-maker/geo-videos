@@ -76,6 +76,7 @@ export type MotionConfig = {
   base?: BaseKey[]; // base clip track (crossfaded); pose '@base' or pose.fromBase use it
   idleClip?: string; // clip whose motion is always layered on top (life), default the first base clip
   exaggerate?: number; // amplitude of idle / life layers (1 = natural, 2 = cartoon for phones)
+  calm?: {breath?: number; shift?: number; drift?: number; clipSmooth?: number}; // idle: breath period (s), weight-shift and head-drift amounts (0..1), clip low-pass window (s, default 0.3: removes sampled-clip jitter)
   poses: Record<string, Pose>;
   at: [number, number, number];
   yaw?: number;
@@ -138,13 +139,25 @@ const mixCS = (a: CS, b: CS, w: number): CS => {
   for (const k of Object.keys(a.q) as JointName[]) q[k] = a.q[k]!.clone().slerp(b.q[k] ?? a.q[k]!, w);
   return {q, pelvisOff: a.pelvisOff.clone().lerp(b.pelvisOff, w), foot: {L: a.foot.L.clone().lerp(b.foot.L, w), R: a.foot.R.clone().lerp(b.foot.R, w)}};
 };
+// low-passed clip sample: the mean of 5 samples across a window (sampled motion capture carries frame-to-frame noise)
+let clipWin = 0.3;
+const clipAtS = (lib: ClipLib | undefined, name: string, lt: number, loop = true): CS | null => {
+  if (clipWin <= 0) return clipAt(lib, name, lt, loop);
+  let m: CS | null = null;
+  for (let k = 0; k < 5; k++) {
+    const c = clipAt(lib, name, lt + clipWin * (k / 4 - 0.5), loop);
+    if (!c) return null;
+    m = m ? mixCS(m, c, 1 / (k + 1)) : c;
+  }
+  return m;
+};
 // base track: the active clip, crossfaded (0.35 s) from the previous one
 const baseAt = (cfg: MotionConfig, t: number): CS | null => {
   const ks = cfg.base ?? [];
   if (!ks.length || !cfg.lib) return null;
   let i = 0;
   while (i < ks.length - 1 && ks[i + 1].t <= t) i++;
-  const smp = (k: BaseKey) => clipAt(cfg.lib, k.clip, Math.max(0, t - k.t) * (k.speed ?? 1) + (k.at ?? 0), k.loop ?? true);
+  const smp = (k: BaseKey) => clipAtS(cfg.lib, k.clip, Math.max(0, t - k.t) * (k.speed ?? 1) + (k.at ?? 0), k.loop ?? true);
   const cur = smp(ks[i]);
   if (!cur) return null;
   const x = (t - ks[i].t) / 0.35;
@@ -153,7 +166,7 @@ const baseAt = (cfg: MotionConfig, t: number): CS | null => {
   return prev ? mixCS(prev, cur, smooth(x)) : cur;
 };
 // the standing reference the clips are measured against (first frame of the idle clip)
-const refOf = (cfg: MotionConfig): CS | null => clipAt(cfg.lib, cfg.idleClip ?? cfg.base?.[0]?.clip ?? '', 0);
+const refOf = (cfg: MotionConfig): CS | null => clipAtS(cfg.lib, cfg.idleClip ?? cfg.base?.[0]?.clip ?? '', 0);
 const PART: Partial<Record<JointName, string>> = {pelvis: 'pelvis', spine: 'spine', head: 'head', shoulderL: 'arms', shoulderR: 'arms', elbowL: 'arms', elbowR: 'arms'};
 const usesBase = (cfg: MotionConfig, name: string, part: string) => name === '@base' || !!cfg.poses[name]?.fromBase?.includes(part as never);
 
@@ -397,6 +410,7 @@ const hopAt = (t: number, amp: number) => {
 };
 
 export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionState => {
+  clipWin = cfg.calm?.clipSmooth ?? 0.3;
   const g = gesture(cfg, t);
   const st = stepsAt(cfg, t);
   const sp = springs(cfg, world, t);
@@ -409,11 +423,12 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
   const hop = hopAt(t, g.hop);
 
   // ---- life layer (always on): procedural breathing + weight shift, plus the idle clip's own motion, scaled by X
-  const breath = Math.sin((2 * Math.PI * t) / 3.4);
-  const shift = Math.sin((2 * Math.PI * t) / 6.1 + 0.7);
+  const calm = cfg.calm ?? {};
+  const breath = Math.sin((2 * Math.PI * t) / (calm.breath ?? 3.4));
+  const shift = Math.sin((2 * Math.PI * t) / 6.1 + 0.7) * (calm.shift ?? 1);
   const stepping = Math.max(st.lift.L, st.lift.R) > 0;
   const life = (j: JointName) => {
-    const idle = clipAt(cfg.lib, cfg.idleClip ?? cfg.base?.[0]?.clip ?? '', t);
+    const idle = clipAtS(cfg.lib, cfg.idleClip ?? cfg.base?.[0]?.clip ?? '', t);
     if (!idle || !ref) return new THREE.Quaternion();
     return extrap(new THREE.Quaternion(), idle.q[j]!.clone().multiply(ref.q[j]!.clone().invert()), X);
   };
@@ -435,7 +450,8 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
 
   const pelvisQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hipYaw * lookOn).multiply(g.q.pelvis!).multiply(eul(0, shift * 3 * D * X, -shift * 2.2 * D * X, 'YXZ')).multiply(life('pelvis'));
   const spineQ = g.q.spine!.clone().multiply(eul(breath * 1.3 * D * X - chestPitch * lookOn, chestYaw * lookOn - shift * 3 * D * X, shift * 2.6 * D * X, 'YXZ')).multiply(life('spine'));
-  const drift = eul(vnoise(t * 0.7, 3) * 2.2 * D * X, vnoise(t * 0.5, 7) * 3 * D * X, 0, 'YXZ');
+  const dr = calm.drift ?? 1;
+  const drift = eul(vnoise(t * 0.7, 3) * 2.2 * D * X * dr, vnoise(t * 0.5, 7) * 3 * D * X * dr, 0, 'YXZ');
   const look = eul(-headPitch, headYaw, 0, 'YXZ');
   const gEul = new THREE.Euler().setFromQuaternion(g.q.head!, 'YXZ');
   const headQ = g.q.head!.clone().slerp(look.multiply(eul(0, 0, gEul.z, 'YXZ')), lookOn * 0.9).multiply(drift).multiply(life('head'));

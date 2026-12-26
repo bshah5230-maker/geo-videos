@@ -104,17 +104,33 @@ const seg = <K extends {t: number}>(ks: K[], t: number): [K, K, number] => {
 const sm = (u: number) => u * u * (3 - 2 * u);
 const lerpN = (a: number, b: number, u: number) => a + (b - a) * u;
 const lerpV = (a: V3, b: V3, u: number): V3 => [lerpN(a[0], b[0], u), lerpN(a[1], b[1], u), lerpN(a[2], b[2], u)];
-// Catmull-Rom through key positions: smooth, no stops at the keys (for the camera and flight paths)
+// Catmull-Rom through key positions: smooth, no stops at the keys (for the camera and flight paths).
+// Tangents are measured in time (keys need not be evenly spaced); a hold (two equal keys) does not move at all, and a
+// jump (two keys at the same time, e.g. a cut) is a break: neither side bends the other, so nothing drifts or overshoots.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const crV = (ks: any[], get: (k: any) => V3, t: number): V3 => {
   const n = ks.length;
   if (t <= ks[0].t) return get(ks[0]);
   if (t >= ks[n - 1].t) return get(ks[n - 1]);
   let i = 0; while (i < n - 2 && t > ks[i + 1].t) i++;
-  const u = (t - ks[i].t) / (ks[i + 1].t - ks[i].t);
-  const p0 = get(ks[Math.max(0, i - 1)]), p1 = get(ks[i]), p2 = get(ks[i + 1]), p3 = get(ks[Math.min(n - 1, i + 2)]);
-  const c = (a: number, b: number, c_: number, d: number) => 0.5 * (2 * b + (-a + c_) * u + (2 * a - 5 * b + 4 * c_ - d) * u * u + (-a + 3 * b - 3 * c_ + d) * u * u * u);
-  return [c(p0[0], p1[0], p2[0], p3[0]), c(p0[1], p1[1], p2[1], p3[1]), c(p0[2], p1[2], p2[2], p3[2])];
+  const t1 = ks[i].t, t2 = ks[i + 1].t, h = Math.max(1e-6, t2 - t1), u = (t - t1) / h;
+  const p1 = get(ks[i]), p2 = get(ks[i + 1]);
+  const d12 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]);
+  if (d12 < 1e-5) return p1;
+  const hasL = i > 0 && ks[i].t - ks[i - 1].t > 1e-4, hasR = i + 2 < n && ks[i + 2].t - ks[i + 1].t > 1e-4;
+  const p0 = hasL ? get(ks[i - 1]) : null, p3 = hasR ? get(ks[i + 2]) : null;
+  const t0 = hasL ? ks[i - 1].t : t1, t3 = hasR ? ks[i + 2].t : t2;
+  const tan = (a: V3 | null, b: V3, c: V3 | null, ta: number, tc: number, k: number) => {
+    if (!a || !c) return (p2[k] - p1[k]) / h * (a || c ? 1 : 0);   // at a break: one-sided start/stop (soft)
+    return (c[k] - a[k]) / Math.max(1e-6, tc - ta);
+  };
+  const out: V3 = [0, 0, 0];
+  const h00 = 2 * u ** 3 - 3 * u ** 2 + 1, h10 = u ** 3 - 2 * u ** 2 + u, h01 = -2 * u ** 3 + 3 * u ** 2, h11 = u ** 3 - u ** 2;
+  for (let k = 0; k < 3; k++) {
+    const m1 = hasL ? tan(p0, p1, p2, t0, t2, k) : 0, m2 = hasR ? tan(p1, p2, p3, t1, t3, k) : 0;
+    out[k] = h00 * p1[k] + h10 * h * m1 + h01 * p2[k] + h11 * h * m2;
+  }
+  return out;
 };
 const stoveAt = (base: StoveChar, ks: NonNullable<InkProps['stoveKeys']>, t: number): StoveChar => {
   // each field is eased between the keys that set it
