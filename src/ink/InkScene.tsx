@@ -117,7 +117,11 @@ const crV = (ks: any[], get: (k: any) => V3, t: number): V3 => {
   const p1 = get(ks[i]), p2 = get(ks[i + 1]);
   const d12 = Math.hypot(p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]);
   if (d12 < 1e-5) return p1;
-  const hasL = i > 0 && ks[i].t - ks[i - 1].t > 1e-4, hasR = i + 2 < n && ks[i + 2].t - ks[i + 1].t > 1e-4;
+  const sp = d12 / h, dist = (a: V3, b: V3) => Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  // a neighbour reached much faster than this segment is a jump (a cut or a teleport): it must not bend this segment
+  let hasL = i > 0 && ks[i].t - ks[i - 1].t > 1e-4, hasR = i + 2 < n && ks[i + 2].t - ks[i + 1].t > 1e-4;
+  if (hasL && dist(get(ks[i - 1]), p1) / (ks[i].t - ks[i - 1].t) > 4 * sp + 0.5) hasL = false;
+  if (hasR && dist(p2, get(ks[i + 2])) / (ks[i + 2].t - ks[i + 1].t) > 4 * sp + 0.5) hasR = false;
   const p0 = hasL ? get(ks[i - 1]) : null, p3 = hasR ? get(ks[i + 2]) : null;
   const t0 = hasL ? ks[i - 1].t : t1, t3 = hasR ? ks[i + 2].t : t2;
   const tan = (a: V3 | null, b: V3, c: V3 | null, ta: number, tc: number, k: number) => {
@@ -522,14 +526,14 @@ const M: React.FC<{c?: string; glow?: number; o?: number; t?: TexKind; r?: [numb
   if (emap) return <meshStandardMaterial color={c} map={map} emissive={ec} emissiveMap={emap} emissiveIntensity={eg} transparent={o < 1} opacity={o} roughness={rough ?? 1} flatShading={!!flat} side={two ? THREE.DoubleSide : THREE.FrontSide} />;
   return <meshStandardMaterial color={c} map={map} emissive={glow ? c : '#000000'} emissiveIntensity={glow} transparent={o < 1} opacity={o} roughness={rough ?? 1} flatShading={!!flat} side={two ? THREE.DoubleSide : THREE.FrontSide} />;
 };
-type RigDef = {id: string; keys: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; vis?: [number, number]; noContact?: boolean; touch?: [number, number][]; rest?: [number, number][]};
+type RigDef = {id: string; keys: {t: number; pos?: V3; rot?: V3; scale?: V3}[]; vis?: [number, number]; noContact?: boolean; touch?: [number, number][]; rest?: [number, number][]; colorLock?: boolean};   // colorLock: a character's own colours survive the grade (like the host)
 // a rig: many objects that move together (a character built from parts): one keyed transform for all of them
 const RigGroup: React.FC<{r: RigDef; children?: React.ReactNode}> = ({r, children}) => {
   const t = inkClock.t; let pos: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], sc: V3 = [1, 1, 1];
   const hp = r.keys.filter((k) => k.pos); if (hp.length) pos = crV(hp, (k) => k.pos!, t);
   const hr = r.keys.filter((k) => k.rot); if (hr.length) { const [a, b, u] = seg(hr, t); rot = lerpV(a.rot!, b.rot!, u); }
   const hs = r.keys.filter((k) => k.scale); if (hs.length) { const [a, b, u] = seg(hs, t); sc = lerpV(a.scale!, b.scale!, u); }
-  return <group userData={{contact: r.noContact ? undefined : `rig:${r.id}`, contactMoving: true, touchCfg: r.touch, restCfg: r.rest}} position={pos} rotation={rot} scale={sc}>{children}</group>;
+  return <group userData={{contact: r.noContact ? undefined : `rig:${r.id}`, contactMoving: true, touchCfg: r.touch, restCfg: r.rest, colorLock: !!r.colorLock}} position={pos} rotation={rot} scale={sc}>{children}</group>;
 };
 const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRig}) => {
   let sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];

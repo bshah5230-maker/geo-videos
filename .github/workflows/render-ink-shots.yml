@@ -95,7 +95,8 @@ jobs:
             python3 tools/ink2d/fastshot.py --bundle /tmp/bundle --props "$props" --frames "$frames" --ink "$ink" --out /tmp/out --mode "$mode" > /tmp/timing.txt
           fi
           mood=$(echo "$s" | jq -r '.mood // empty')
-          if [ -n "$mood" ]; then python3 tools/ink2d/mood_grade.py --dir /tmp/out --frames "$frames" --mood "$mood"; fi
+          lf=$(echo "$s" | jq -r '.lockfloor // 0'); lt=$(echo "$s" | jq -r '.locktint // 1')
+          if [ -n "$mood" ]; then python3 tools/ink2d/mood_grade.py --dir /tmp/out --frames "$frames" --mood "$mood" --lockfloor "$lf" --locktint "$lt"; fi
           a=${frames%-*}
           ffmpeg -hide_banner -loglevel error -framerate "$(jq -r '.fps // 24' "_stories/$MAN")" -start_number "$a" -i /tmp/out/f_%04d.png -c:v libx264 -preset veryfast -crf 12 -pix_fmt yuv420p /tmp/shot.mp4
           tail -c 600 /tmp/timing.txt | grep -o '"per_frame_s": [0-9.]*' || true
