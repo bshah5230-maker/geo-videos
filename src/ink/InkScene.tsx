@@ -1552,7 +1552,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
           {p.companion && <CompanionModel c={p.companion} />}
           {!p.hideMoving && <group userData={{charRoot: true}}>
             {stoves.map((st, i) => <group key={i} userData={{floorClamp: true}}><group userData={{contact: `stove${i}`, contactMoving: true}}><StoveModel c={st} /></group></group>)}
-            {host && <group userData={{floorClamp: p.floor !== false || !!p.groundBall, floorBall: p.groundBall}}><group userData={{contact: 'host', contactMoving: true, colorLock: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} /></group></group></group>}
+            {host && <group userData={{floorClamp: p.floor !== false || !!p.groundBall, floorBall: p.groundBall}}><group userData={{contact: 'host', contactMoving: true, colorLock: true}} position={[host.at[0], host.at[1] + lift, host.at[2]]} quaternion={tipQ}><group position={[-host.at[0], -host.at[1], -host.at[2]]}><HostPilot cfg={host} vt={vt} world={world} hidden={!!(host as {hide?: [number, number][]}).hide?.some(([a, b]) => vt >= a && vt < b)} /></group></group></group>}
           </group>}
         </Inked>
         {!aux && p.fx !== false && <Fx replay={false} bloom={p.bloom ?? 0.45} threshold={1.0} vignette={p.bloom === 0 ? 0 : 0.28} replayVignette={0.3} hdr />}
