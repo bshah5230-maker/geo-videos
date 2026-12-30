@@ -6,7 +6,7 @@
 #           shot) are rendered once and reused within the shot. Nothing is shared between shots.
 #   half    camera moves: the whole frame at half size, the characters' window at full size, pasted back in.
 # Usage: python3 fastshot.py --bundle B --props shot.json --frames a-b --ink 'cfg_{:04d}.json' --out DIR --mode M
-import argparse, json, math, os, subprocess, sys, time
+import shutil, argparse, json, math, os, subprocess, sys, time
 from multiprocessing import Pool
 import cv2, numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +22,7 @@ def lap(k, t0):
     T[k] = T.get(k, 0) + time.time() - t0
 
 def render(bundle, props, outdir, frames, conc=1):
-    os.makedirs(outdir, exist_ok=True)
+    shutil.rmtree(outdir, ignore_errors=True); os.makedirs(outdir, exist_ok=True)   # a reused work folder must not hand back an older range's frames
     pf = outdir.rstrip('/') + '.props.json'; json.dump(props, open(pf, 'w'))
     subprocess.run(['npx', 'remotion', 'render', bundle, 'InkScene', outdir, '--sequence', '--image-format=png', f'--props={pf}',
                     f'--frames={frames}', f'--concurrency={conc}', '--log=error', '--gl=swangle', '--timeout=240000']
