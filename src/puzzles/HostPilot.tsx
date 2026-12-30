@@ -11,6 +11,7 @@ import {motionAt, type MotionConfig, type World} from '../mascot/motion';
 export type HostConfig = MotionConfig & {
   design: PilotDesign;
   lever?: MotionConfig['lever'] & {cableTo?: [number, number, number]; color?: string};
+  bare?: {L?: [number, number]; R?: [number, number]}; // time windows (s) when that foot has no boot on
 };
 
 export const hostHead = (cfg: HostConfig): THREE.Vector3 => new THREE.Vector3(cfg.at[0], cfg.at[1] + 1.6, cfg.at[2]);
@@ -42,7 +43,7 @@ export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World; hid
       {hidden ? null : cfg.model === 'toon' ? (
         <ToonPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} face={{a: ms.live.a, b: ms.live.b, u: ms.live.u, look: ms.live.look, blink: ms.live.blink, t: vt}} hands={ms.hands as {L: HandShape; R: HandShape}} squash={ms.squash} shoulderLift={ms.shoulderLift} />
       ) : (
-      <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} shoulderLift={ms.shoulderLift} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}}} />
+      <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} shoulderLift={ms.shoulderLift} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}, legL: {boot: !(cfg.bare?.L && vt >= cfg.bare.L[0] && vt < cfg.bare.L[1])}, legR: {boot: !(cfg.bare?.R && vt >= cfg.bare.R[0] && vt < cfg.bare.R[1])}}} />
       )}
       {lv && (
         <group position={cfg.at} rotation={[0, yaw0, 0]}>

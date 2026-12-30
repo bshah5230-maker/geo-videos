@@ -44,8 +44,8 @@ export type Pose = {
   squash?: number; // 1 = none, <1 squash, >1 stretch (cartoon rig)
   hop?: number; // jump height (m) of a repeating little hop while held (motion layer)
   fromBase?: ('arms' | 'spine' | 'head' | 'pelvis' | 'legs')[]; // parts taken from the base motion clip (motion layer)
-  legL?: {fwd?: number; out?: number; knee?: number};
-  legR?: {fwd?: number; out?: number; knee?: number};
+  legL?: {fwd?: number; out?: number; knee?: number; boot?: boolean}; // boot: false = bare foot (the boot is off)
+  legR?: {fwd?: number; out?: number; knee?: number; boot?: boolean};
   face?: Face | string;
 };
 
@@ -431,12 +431,17 @@ export const StickPilot: React.FC<{design: PilotDesign; pose?: Pose; position?: 
         <Bone len={0.4} r={0.045} mat={m.limb} />
         {/* boot (ankle joint at the shin's end, so a planted foot can stay flat) */}
         <group position={[0, -0.4, 0]} {...J(side === 1 ? 'ankleL' : 'ankleR', [0, 0, 0])}>
+          {l.boot === false ? (
+            <mesh material={m.limb} position={[0, -0.02, 0.03]} castShadow>
+              <sphereGeometry args={[0.05, 14, 10]} />
+            </mesh>
+          ) : (<>
           <mesh material={m.dark} position={[0, -0.03, 0.045]} castShadow>
             <boxGeometry args={[0.11, 0.08, 0.22]} />
           </mesh>
           <mesh material={m.accent} position={[0, 0.015, 0.045]}>
             <boxGeometry args={[0.115, 0.02, 0.225]} />
-          </mesh>
+          </mesh></>)}
         </group>
       </group>
     </group>
