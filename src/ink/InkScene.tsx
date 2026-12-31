@@ -21,6 +21,7 @@ export type InkObj = {
   from?: string; to?: string; sag?: number; len?: number; snapT?: number; // rope between two named anchors ('beltL', 'handle'); len = rope length (slack below it), snapT = when it snaps tight
   seg?: [number, number]; // window panes (cols, rows) / stairs steps
   noCast?: boolean; // casts no shadow (big far shapes, hollows)
+  smooth?: boolean; // keeps its own smooth shading (no cel bands): big soft hollows and hills
   around?: number; // lathe: segments around (more = smoother light bands on big round shapes)
   group?: string; // parts with the same group are inked as one shape (no lines between them)
   crisp?: boolean; // keep sharp in the 2D pass (no brush, e.g. a dial that must stay readable)
@@ -547,7 +548,7 @@ const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRi
   let sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale ?? [1, 1, 1];
   if (o.keys?.some((k) => k.scale)) { const hs = o.keys!.filter((k) => k.scale); const [a, b, u] = seg(hs, inkClock.t); sc = lerpV(a.scale!, b.scale!, u); }
   const sz = o.size ?? [];
-  const ud = {paint: o.paint, ink: o.ink, inkGroup: o.group, crisp: o.crisp, ...(o.anchor ? {anchor: o.anchor} : {})};
+  const ud = {paint: o.paint, ink: o.ink, inkGroup: o.group, crisp: o.crisp, ...(o.anchor ? {anchor: o.anchor} : {}), ...(o.smooth ? {inkKeepMat: true} : {})};
   const body = (() => {
     switch (o.kind) {
       case 'box': return <mesh userData={ud} castShadow={!o.noCast} receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
@@ -923,7 +924,7 @@ const ArcImgSphere: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud
     } else for (let i = 0; i < uv.count; i++) uv.setXY(i, (ps + uv.getX(i) * pl) / (2 * Math.PI), 1 - (ts + (1 - uv.getY(i)) * tl) / Math.PI);
     uv.needsUpdate = true; return geo;
   }, [JSON.stringify(sz), JSON.stringify(a), JSON.stringify(o.imgRot)]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (o.unlit) return <mesh userData={ud} geometry={g}><UnlitImg img={o.img!} /></mesh>;   // a painted backdrop: its picture as it is, no light or shadow on it
+  if (o.unlit) return <mesh userData={{...ud, inkKeepMat: true}} geometry={g}><UnlitImg img={o.img!} /></mesh>;   // a painted backdrop: its picture as it is, no light or shadow on it
   return <mesh userData={ud} geometry={g} castShadow={!o.noCast} receiveShadow><M c={o.color} glow={o.glow} o={o.opacity} rough={o.rough} two img={o.img} eimg={o.eimg} eg={o.eglow} ec={o.ecolor} /></mesh>;
 };
 const UnlitImg: React.FC<{img: string}> = ({img}) => {
