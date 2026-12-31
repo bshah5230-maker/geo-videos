@@ -3,6 +3,7 @@ name: Render ink shots (parallel)
 # Actions tab → "Render ink shots (parallel)" → Run workflow → enter the path of a shot manifest
 # inside the PRIVATE video-stories repo. The manifest lists the shots:
 #   {"id": "name", "fps": 24, "audio": "path/to/mix.wav",
+#    "separate": true (optional: every shot is also attached to the release as its own file),
 #    "shots": [{"props": "path/shot1.json", "frames": "0-47", "ink": "path/ink_{:04d}.json", "mode": "full", "mood": 86}, ...]}
 # mood (optional): the shot's target average brightness 0-255, applied as one grade for the whole shot.
 # Paths are relative to the manifest's folder. mode: "full" (camera moves) or "locked" (camera still: this
@@ -139,4 +140,6 @@ jobs:
           GH_TOKEN: ${{ secrets.STORIES_TOKEN }}
         run: |
           tag="ink-${ID}-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" "$ID.mp4" --repo bshah5230-maker/video-stories --title "$tag" --notes "Rendered by geo-videos run ${GITHUB_RUN_ID}."
+          extra=""
+          if [ "$(jq -r '.separate // false' "_stories/$MAN")" = "true" ]; then extra=$(ls shot_*.mp4 | sort | tr '\n' ' '); fi   # each shot also as its own file
+          gh release create "$tag" "$ID.mp4" $extra --repo bshah5230-maker/video-stories --title "$tag" --notes "Rendered by geo-videos run ${GITHUB_RUN_ID}."
