@@ -41,7 +41,7 @@ export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World; hid
   return (
     <group>
       {hidden ? null : cfg.model === 'toon' ? (
-        <ToonPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} face={{a: ms.live.a, b: ms.live.b, u: ms.live.u, look: ms.live.look, blink: ms.live.blink, t: vt}} hands={ms.hands as {L: HandShape; R: HandShape}} squash={ms.squash} shoulderLift={ms.shoulderLift} />
+        <ToonPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} face={{a: ms.live.a, b: ms.live.b, u: ms.live.u, look: ms.live.look, blink: ms.live.blink, t: vt}} hands={ms.hands as {L: HandShape; R: HandShape}} squash={ms.squash} shoulderLift={ms.shoulderLift} bare={[!!(cfg.bare?.L && vt >= cfg.bare.L[0] && vt < cfg.bare.L[1]), !!(cfg.bare?.R && vt >= cfg.bare.R[0] && vt < cfg.bare.R[1])]} />
       ) : (
       <StickPilot design={cfg.design} position={ms.rootPos} rotationY={ms.rootYaw} joints={ms.joints} pelvisPos={ms.pelvisPos} live={ms.live} shoulderLift={ms.shoulderLift} pose={{face: ms.live.u < 0.5 ? ms.live.a : ms.live.b, armL: {thumb: ms.thumbs.L}, armR: {thumb: ms.thumbs.R}, legL: {boot: !(cfg.bare?.L && vt >= cfg.bare.L[0] && vt < cfg.bare.L[1])}, legR: {boot: !(cfg.bare?.R && vt >= cfg.bare.R[0] && vt < cfg.bare.R[1])}}} />
       )}

@@ -74,13 +74,15 @@ export const ToonPilot: React.FC<{
   hands?: {L: HandShape; R: HandShape};
   squash?: number; // 1 = none; <1 squash, >1 stretch (volume kept)
   shoulderLift?: [number, number];
-}> = ({design, joints, pelvisPos, position = [0, 0, 0], rotationY = 0, face, hands = {L: 'open', R: 'open'}, squash = 1, shoulderLift = [0, 0]}) => {
+  bare?: [boolean, boolean]; // [left, right]: that foot has no shoe (bare foot drawn instead)
+}> = ({design, joints, pelvisPos, position = [0, 0, 0], rotationY = 0, face, hands = {L: 'open', R: 'open'}, squash = 1, shoulderLift = [0, 0], bare = [false, false]}) => {
   const m = useMemo(
     () => ({
       suit: new THREE.MeshStandardMaterial({color: design.limb, roughness: 0.55}),
       accent: new THREE.MeshStandardMaterial({color: design.accent, roughness: 0.4}),
       glove: new THREE.MeshStandardMaterial({color: design.accent, roughness: 0.38, emissive: new THREE.Color(design.accent), emissiveIntensity: 0.18}),
       boot: new THREE.MeshStandardMaterial({color: design.accent, roughness: 0.45}),
+      foot: new THREE.MeshStandardMaterial({color: design.helmet, roughness: 0.4}),
       dark: new THREE.MeshStandardMaterial({color: design.accentDark, roughness: 0.45}),
       strap: new THREE.MeshStandardMaterial({color: design.strap, roughness: 0.3, metalness: 0.35}),
       helmet: new THREE.MeshPhysicalMaterial({color: design.helmet, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15}),
@@ -211,12 +213,18 @@ export const ToonPilot: React.FC<{
         <group key={`l${i}`}>
           <Hose a={l.S} b={l.E} c={l.W} r={0.058} mat={m.suit} />
           <group {...dec(l.an)}>
+            {bare[i] ? (
+              <mesh material={m.foot} position={[0, -0.035, 0.04]} scale={[0.85, 0.55, 1.35]} castShadow>
+                <sphereGeometry args={[0.07, 20, 16]} />
+              </mesh>
+            ) : (<>
             <mesh material={m.boot} position={[0, -0.03, 0.05]} scale={[1, 0.72, 1.55]} castShadow>
               <sphereGeometry args={[0.085, 20, 16]} />
             </mesh>
             <mesh material={m.dark} position={[0, -0.055, 0.05]} scale={[1.04, 0.25, 1.58]}>
               <sphereGeometry args={[0.085, 20, 12]} />
             </mesh>
+            </>)}
           </group>
         </group>
       ))}
