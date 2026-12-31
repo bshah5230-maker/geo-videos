@@ -14,6 +14,7 @@ import {PilotStill, calculatePilotMetadata, type PilotStillProps} from './mascot
 import {HostClip, calculateHostClipMetadata, type HostClipProps} from './mascot/HostClip';
 import {RaceShow, calculateRaceMetadata, type RaceProps} from './race/RaceShow';
 import {InkScene, calculateInkMetadata, type InkProps} from './ink/InkScene';
+import {SoftScene, calculateSoftMetadata, type SoftProps} from './soft/SoftScene';
 
 const EMPTY_STORY: MapStoryProps = {
   data: 'map-demo',
@@ -102,6 +103,9 @@ export const Root: React.FC = () => (
       height={1080}
       defaultProps={{w: 1920, h: 1080, cam: {pos: [0, 1.5, 5], target: [0, 1, 0], fov: 40}, sky: {top: '#9fd0ff', bottom: '#fff4dd', strokes: ['#ffffff']}, ambient: {sky: '#ffffff', ground: '#888888', i: 1}, lights: [{kind: 'dir', pos: [3, 6, 4], color: '#ffffff', i: 2}], objects: []} as InkProps}
     />
+    {/* SoftScene: 3D animated-film look (physical materials, soft shadows, sky reflections, AO, depth of field) */}
+    <Composition id="SoftScene" component={SoftScene} calculateMetadata={calculateSoftMetadata} durationInFrames={1} fps={24} width={1920} height={1080}
+      defaultProps={{w: 1920, h: 1080, cam: {pos: [0, 1.5, 6], target: [0, 1, 0], fov: 40}, sky: {top: '#3a6fd8', mid: '#9cc4f0', bottom: '#d8c8a8'}, sun: {dir: [0.5, -0.4, 0.6], color: '#ffd9a0', i: 3}, objects: []} as SoftProps} />
     {/* HostClip: short motion tests of the host rig (design + keys passed in as props) */}
     <Composition
       id="HostClip"
