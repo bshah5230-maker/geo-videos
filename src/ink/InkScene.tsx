@@ -20,6 +20,7 @@ export type InkObj = {
   tex?: TexKind; rep?: [number, number]; // surface wear texture and how often it repeats
   from?: string; to?: string; sag?: number; len?: number; snapT?: number; // rope between two named anchors ('beltL', 'handle'); len = rope length (slack below it), snapT = when it snaps tight
   seg?: [number, number]; // window panes (cols, rows) / stairs steps
+  noCast?: boolean; // casts no shadow (big far shapes, hollows)
   group?: string; // parts with the same group are inked as one shape (no lines between them)
   crisp?: boolean; // keep sharp in the 2D pass (no brush, e.g. a dial that must stay readable)
   hole?: [number, number][]; // slab: outline of a hole cut through it (x, y in the slab's plane)
@@ -548,7 +549,7 @@ const Obj: React.FC<{o: InkObj; idx?: number; inRig?: boolean}> = ({o, idx, inRi
   const ud = {paint: o.paint, ink: o.ink, inkGroup: o.group, crisp: o.crisp, ...(o.anchor ? {anchor: o.anchor} : {})};
   const body = (() => {
     switch (o.kind) {
-      case 'box': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
+      case 'box': return <mesh userData={ud} castShadow={!o.noCast} receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1]} /><M c={o.color} glow={o.glow} o={o.opacity} t={o.tex} r={o.rep} rough={o.rough} /></mesh>;
       case 'rbox': return <mesh userData={ud} castShadow receiveShadow><boxGeometry args={[sz[0] ?? 1, sz[1] ?? 1, sz[2] ?? 1, 2, 2, 2]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'plane': return <mesh userData={{...ud, ink: false}} receiveShadow rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[sz[0] ?? 10, sz[1] ?? 10]} /><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} /></mesh>;
       case 'sphere': if (o.arc && o.img) return <ArcImgSphere o={o} ud={ud} />;
@@ -921,13 +922,18 @@ const ArcImgSphere: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud
     } else for (let i = 0; i < uv.count; i++) uv.setXY(i, (ps + uv.getX(i) * pl) / (2 * Math.PI), 1 - (ts + (1 - uv.getY(i)) * tl) / Math.PI);
     uv.needsUpdate = true; return geo;
   }, [JSON.stringify(sz), JSON.stringify(a), JSON.stringify(o.imgRot)]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <mesh userData={ud} geometry={g} castShadow receiveShadow><M c={o.color} glow={o.glow} o={o.opacity} rough={o.rough} two img={o.img} eimg={o.eimg} eg={o.eglow} ec={o.ecolor} /></mesh>;
+  if (o.unlit) return <mesh userData={ud} geometry={g}><UnlitImg img={o.img!} /></mesh>;   // a painted backdrop: its picture as it is, no light or shadow on it
+  return <mesh userData={ud} geometry={g} castShadow={!o.noCast} receiveShadow><M c={o.color} glow={o.glow} o={o.opacity} rough={o.rough} two img={o.img} eimg={o.eimg} eg={o.eglow} ec={o.ecolor} /></mesh>;
+};
+const UnlitImg: React.FC<{img: string}> = ({img}) => {
+  const map = useMemo(() => imgTex(img), [img]);
+  return <meshBasicMaterial map={map} side={THREE.DoubleSide} toneMapped={false} />;
 };
 // a turned shape (a profile [[radius, y], ...] spun round the y axis)
 const Lathe: React.FC<{o: InkObj; ud: Record<string, unknown>}> = ({o, ud}) => {
   const prof = o.profile ?? [];
   const g = useMemo(() => new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 48), [JSON.stringify(prof)]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <mesh userData={ud} geometry={g} castShadow receiveShadow><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} rough={o.rough} two /></mesh>;
+  return <mesh userData={ud} geometry={g} castShadow={!o.noCast} receiveShadow><M c={o.color} glow={o.glow} t={o.tex} r={o.rep} rough={o.rough} two /></mesh>;
 };
 const Slab: React.FC<{o: InkObj}> = ({o}) => {
   const [Wd, Hd, T] = [o.size?.[0] ?? 4, o.size?.[1] ?? 3, o.size?.[2] ?? 0.2];
@@ -1286,7 +1292,7 @@ const Cam: React.FC<{c: InkProps['cam']; keys?: InkProps['camKeys']; t: number; 
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const tk = keys?.length ? seg(keys, t)[0].track : undefined;
   inkClock.track = tk ? {anchor: tk, rel: c.pos, toff: c.target, fov: c.fov} : undefined;
-  camera.position.set(...c.pos); camera.fov = c.fov; camera.near = 0.02; camera.far = 1500;
+  camera.position.set(...c.pos); camera.fov = c.fov; camera.near = 0.08; camera.far = 1200;   // (a tighter near/far: flat ground far away stays clean)
   camera.up.set(...((c as {up?: V3}).up ?? [0, 1, 0]));   // optional: the camera's up (level with tilted ground)
   camera.lookAt(new THREE.Vector3(...c.target));
   if (view) {
@@ -1541,7 +1547,7 @@ export const InkScene: React.FC<InkProps> = (p) => {
         {p.fog && <fog attach="fog" args={[p.fog.color, p.fog.near, p.fog.far]} />}
         <hemisphereLight args={[p.ambient.sky, p.ambient.ground, p.ambient.i * keyLin(p.ambientKeys?.map((k) => ({t: k.t, i: k.k})), ct, 1)]} />
         {p.lights.map((l0, i) => ({...l0, i: keyLin(l0.iKeys, ct, l0.i)})).map((l, i) =>
-          l.kind === 'dir' ? <directionalLight key={i} position={l.pos} color={l.color} intensity={l.i} castShadow={l.shadow} shadow-bias={-0.0004} shadow-normalBias={0.03} shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-camera-left={-17} shadow-camera-right={17} shadow-camera-top={17} shadow-camera-bottom={-17} shadow-camera-far={80} />
+          l.kind === 'dir' ? <directionalLight key={i} position={l.pos} color={l.color} intensity={l.i} castShadow={l.shadow} shadow-bias={-0.0006} shadow-normalBias={0.05} shadow-mapSize-width={4096} shadow-mapSize-height={4096} shadow-camera-left={-17} shadow-camera-right={17} shadow-camera-top={17} shadow-camera-bottom={-17} shadow-camera-far={80} />
           : l.kind === 'point' ? <pointLight key={i} position={l.pos} color={l.color} intensity={l.i} distance={l.dist ?? 0} />
           : <SpotL key={i} l={l} />,
         )}
