@@ -76,7 +76,8 @@ export type MotionConfig = {
   base?: BaseKey[]; // base clip track (crossfaded); pose '@base' or pose.fromBase use it
   idleClip?: string; // clip whose motion is always layered on top (life), default the first base clip
   exaggerate?: number; // amplitude of idle / life layers (1 = natural, 2 = cartoon for phones)
-  calm?: {breath?: number; shift?: number; drift?: number; clipSmooth?: number}; // idle: breath period (s), weight-shift and head-drift amounts (0..1), clip low-pass window (s, default 0.3: removes sampled-clip jitter)
+  calm?: {breath?: number; shift?: number; drift?: number; clipSmooth?: number};
+  quiet?: boolean; // no idle motion at all: no breathing sway, weight shift, head drift, idle clip or backpack spring (the body stays still) // idle: breath period (s), weight-shift and head-drift amounts (0..1), clip low-pass window (s, default 0.3: removes sampled-clip jitter)
   poses: Record<string, Pose>;
   at: [number, number, number];
   yaw?: number;
@@ -157,7 +158,7 @@ const baseAt = (cfg: MotionConfig, t: number): CS | null => {
   if (!ks.length || !cfg.lib) return null;
   let i = 0;
   while (i < ks.length - 1 && ks[i + 1].t <= t) i++;
-  const smp = (k: BaseKey) => clipAtS(cfg.lib, k.clip, Math.max(0, t - k.t) * (k.speed ?? 1) + (k.at ?? 0), k.loop ?? true);
+  const smp = (k: BaseKey) => clipAtS(cfg.lib, k.clip, cfg.quiet ? (k.at ?? 0) : Math.max(0, t - k.t) * (k.speed ?? 1) + (k.at ?? 0), k.loop ?? true);
   const cur = smp(ks[i]);
   if (!cur) return null;
   const x = (t - ks[i].t) / 0.35;
@@ -424,12 +425,12 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
 
   // ---- life layer (always on): procedural breathing + weight shift, plus the idle clip's own motion, scaled by X
   const calm = cfg.calm ?? {};
-  const breath = Math.sin((2 * Math.PI * t) / (calm.breath ?? 3.4));
-  const shift = Math.sin((2 * Math.PI * t) / 6.1 + 0.7) * (calm.shift ?? 1);
+  const breath = cfg.quiet ? 0 : Math.sin((2 * Math.PI * t) / (calm.breath ?? 3.4));
+  const shift = cfg.quiet ? 0 : Math.sin((2 * Math.PI * t) / 6.1 + 0.7) * (calm.shift ?? 1);
   const stepping = Math.max(st.lift.L, st.lift.R) > 0;
   const life = (j: JointName) => {
     const idle = clipAtS(cfg.lib, cfg.idleClip ?? cfg.base?.[0]?.clip ?? '', t);
-    if (!idle || !ref) return new THREE.Quaternion();
+    if (!idle || !ref || cfg.quiet) return new THREE.Quaternion();
     return extrap(new THREE.Quaternion(), idle.q[j]!.clone().multiply(ref.q[j]!.clone().invert()), X);
   };
   const baseOff = base && ref ? base.pelvisOff.clone().sub(ref.pelvisOff).multiplyScalar(g.legsBase) : new THREE.Vector3();
@@ -450,7 +451,7 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
 
   const pelvisQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), hipYaw * lookOn).multiply(g.q.pelvis!).multiply(eul(0, shift * 3 * D * X, -shift * 2.2 * D * X, 'YXZ')).multiply(life('pelvis'));
   const spineQ = g.q.spine!.clone().multiply(eul(breath * 1.3 * D * X - chestPitch * lookOn, chestYaw * lookOn - shift * 3 * D * X, shift * 2.6 * D * X, 'YXZ')).multiply(life('spine'));
-  const dr = calm.drift ?? 1;
+  const dr = cfg.quiet ? 0 : calm.drift ?? 1;
   const drift = eul(vnoise(t * 0.7, 3) * 2.2 * D * X * dr, vnoise(t * 0.5, 7) * 3 * D * X * dr, 0, 'YXZ');
   const look = eul(-headPitch, headYaw, 0, 'YXZ');
   const gEul = new THREE.Euler().setFromQuaternion(g.q.head!, 'YXZ');
@@ -541,7 +542,7 @@ export const motionAt = (cfg: MotionConfig, world: World, t: number): MotionStat
     joints[sh] = shQ;
     joints[el] = elQ;
   }
-  joints.pack = eul(sp.pack, 0, 0);
+  joints.pack = cfg.quiet ? new THREE.Quaternion() : eul(sp.pack, 0, 0);
 
   // ---- face: cross-fade, eyes toward the look target, blinks (every 2.5-4.5 s, and on a change of expression)
   let blink = 0;

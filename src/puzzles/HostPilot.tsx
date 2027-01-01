@@ -15,8 +15,9 @@ export type HostConfig = MotionConfig & {
   // baked motion: every joint sampled by an external planner (foot planting, contacts, collisions solved there).
   // When present it replaces the procedural body (no idle layers at all); face, blinks and look still come from keys.
   // q: joint quaternions [x,y,z,w] in BAKED_JOINTS order; r: root position; y: root yaw (rad); p: pelvis (root-local);
+  // legsOnly: the bake drives root, pelvis and legs (or the joints named in parts); the rest and the face come from the (quiet) pose keys
   // b: breath (-1..1, moves only the chest); s: squash; h: hand shapes [L, R]; e: eye look [x, y]; k: blink 0..1; fc: face name
-  baked?: {fps: number; t0: number; f: {r: [number, number, number]; y: number; p: [number, number, number]; q: number[][]; b?: number; s?: number; h?: [string, string]; e?: [number, number]; k?: number; fc?: string}[]};
+  baked?: {fps: number; t0: number; legsOnly?: boolean; parts?: string[]; f: {r: [number, number, number]; y: number; p: [number, number, number]; q: number[][]; b?: number; s?: number; h?: [string, string]; e?: [number, number]; k?: number; fc?: string}[]};
 };
 export const BAKED_JOINTS = ['pelvis', 'spine', 'head', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'wristL', 'wristR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR', 'pack'] as const;
 const bakedAt = (bk: NonNullable<HostConfig['baked']>, t: number) => {
@@ -34,7 +35,10 @@ export const hostHead = (cfg: HostConfig): THREE.Vector3 => new THREE.Vector3(cf
 export const HostPilot: React.FC<{cfg: HostConfig; vt: number; world: World; hidden?: boolean}> = ({cfg, vt, world, hidden}) => {
   const ms0 = motionAt(cfg, world, vt);
   const bk = cfg.baked ? bakedAt(cfg.baked, vt) : null;
-  const ms = bk ? {...ms0, joints: bk.joints, rootPos: bk.rootPos, rootYaw: bk.rootYaw, pelvisPos: bk.pelvisPos, squash: bk.squash, hands: {L: bk.hands[0], R: bk.hands[1]}, shoulderLift: [0, 0] as [number, number], live: {...ms0.live, ...(bk.eye ? {look: bk.eye} : {}), ...(bk.blink !== undefined ? {blink: bk.blink} : {}), ...(bk.face ? {a: bk.face as typeof ms0.live.a, b: bk.face as typeof ms0.live.b, u: 0} : {})}} : ms0;
+  const LEGS = ['pelvis', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR'];
+  const OWN = cfg.baked?.parts ?? LEGS;   // (legsOnly: these joints come from the bake, the rest from the pose keys)
+  const jj = bk && cfg.baked?.legsOnly ? {...ms0.joints, ...Object.fromEntries(OWN.map((n) => [n, bk.joints[n]]))} : bk?.joints;
+  const ms = bk ? {...ms0, joints: jj as typeof ms0.joints, rootPos: bk.rootPos, rootYaw: bk.rootYaw, pelvisPos: bk.pelvisPos, squash: bk.squash, hands: cfg.baked?.legsOnly ? ms0.hands : {L: bk.hands[0], R: bk.hands[1]}, shoulderLift: cfg.baked?.legsOnly && !OWN.includes('shoulderL') ? ms0.shoulderLift : [0, 0] as [number, number], live: cfg.baked?.legsOnly ? ms0.live :  {...ms0.live, ...(bk.eye ? {look: bk.eye} : {}), ...(bk.blink !== undefined ? {blink: bk.blink} : {}), ...(bk.face ? {a: bk.face as typeof ms0.live.a, b: bk.face as typeof ms0.live.b, u: 0} : {})}} : ms0;
   const lv = cfg.lever;
   const m = useMemo(
     () => ({
