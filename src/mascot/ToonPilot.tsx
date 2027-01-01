@@ -73,9 +73,10 @@ export const ToonPilot: React.FC<{
   face: ToonFace;
   hands?: {L: HandShape; R: HandShape};
   squash?: number; // 1 = none; <1 squash, >1 stretch (volume kept)
+  breath?: number; // -1..1: the chest (torso shell only) swells a little; head, arms and legs do not move
   shoulderLift?: [number, number];
   bare?: [boolean, boolean]; // [left, right]: that foot has no shoe (bare foot drawn instead)
-}> = ({design, joints, pelvisPos, position = [0, 0, 0], rotationY = 0, face, hands = {L: 'open', R: 'open'}, squash = 1, shoulderLift = [0, 0], bare = [false, false]}) => {
+}> = ({design, joints, pelvisPos, position = [0, 0, 0], rotationY = 0, face, hands = {L: 'open', R: 'open'}, squash = 1, shoulderLift = [0, 0], bare = [false, false], breath = 0}) => {
   const m = useMemo(
     () => ({
       suit: new THREE.MeshStandardMaterial({color: design.limb, roughness: 0.55}),
@@ -230,8 +231,13 @@ export const ToonPilot: React.FC<{
       ))}
       {/* torso */}
       <group {...dec(chest)}>
-        <mesh geometry={shapes.torso} material={m.suit} castShadow />
-        <mesh geometry={shapes.vest} material={m.accent} castShadow />
+        <group scale={[1 + 0.014 * breath, 1 + 0.004 * breath, 1 + 0.02 * breath]}>
+          <mesh geometry={shapes.torso} material={m.suit} castShadow />
+          <mesh geometry={shapes.vest} material={m.accent} castShadow />
+          {shapes.straps.map((geo, k) => (
+            <mesh key={k} geometry={geo} material={m.strap} />
+          ))}
+        </group>
         {/* belt */}
         <mesh material={m.dark} position={[0, 0.0, 0]} rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry args={[0.172, 0.028, 10, 40]} />
@@ -242,10 +248,7 @@ export const ToonPilot: React.FC<{
         <mesh material={m.strap} position={[0, 0.0, 0.198]} userData={{anchor: 'belt'}}>
           <boxGeometry args={[0.07, 0.05, 0.02]} />
         </mesh>
-        {/* X-harness, front and back: straps follow the curved torso */}
-        {shapes.straps.map((geo, k) => (
-          <mesh key={k} geometry={geo} material={m.strap} />
-        ))}
+        {/* (X-harness: drawn with the chest above, so it breathes with it) */}
         {/* badge */}
         <mesh position={[0.075, 0.315, 0.178]} rotation={[-0.25, 0.4, 0]}>
           <circleGeometry args={[0.055, 6]} />

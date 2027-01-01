@@ -5,6 +5,7 @@
 #           window where something moves is rendered per frame; repeated character drawings (12 fps on a 24 fps
 #           shot) are rendered once and reused within the shot. Nothing is shared between shots.
 #   half    camera moves: the whole frame at half size, the characters' window at full size, pasted back in.
+#   flat    flat 2D cartoon look (flat2d.py): two flat tones per part, smooth thick/thin lines, painted background.
 # Usage: python3 fastshot.py --bundle B --props shot.json --frames a-b --ink 'cfg_{:04d}.json' --out DIR --mode M
 import shutil, argparse, json, math, os, subprocess, sys, time
 from multiprocessing import Pool
@@ -82,6 +83,30 @@ def mode_full(a, frames, props, inkp, out, bundle, work):
             os.symlink(P[ps][i], dst)
         jobs.append((f'{d}/f', inkp.format(f), f'{out}/f_{f:04d}.png', {}))
     ink_many(jobs); lap('ink', t0)
+
+def flat_job(job):
+    cv2.setNumThreads(1)
+    import flat2d as F2
+    prefix, cfgp, outp, smear = job
+    cfg = json.load(open(cfgp)); F2.run(prefix, cfg.get('flat', {}), outp, smear)
+    return outp
+
+def mode_flat(a, frames, props, inkp, out, bundle, work):
+    """the flat 2D cartoon look: every frame's passes, then flat2d (two tones, smooth lines, painted background)."""
+    t0 = time.time(); P = render_passes(bundle, props, f'{work}/p', f'{a}-{frames[-1]}'); lap('render passes', t0)
+    t0 = time.time(); jobs = []
+    for i, f in enumerate(frames):
+        d = f'{work}/fr_{f:04d}'; os.makedirs(d, exist_ok=True)
+        for ps in PASSES:
+            dst = f'{d}/f.{ps}.png'
+            if os.path.lexists(dst): os.remove(dst)
+            os.symlink(P[ps][i], dst)
+    for f in frames:
+        cfg = json.load(open(inkp.format(f))); sm = cfg.get('smear_from')
+        sp = f'{work}/fr_{f - sm:04d}/f' if sm and (f - sm) in frames else None
+        jobs.append((f'{work}/fr_{f:04d}/f', inkp.format(f), f'{out}/f_{f:04d}.png', sp))
+    with Pool(os.cpu_count() or 2) as pool: pool.map(flat_job, jobs)
+    lap('flat', t0)
 
 def mode_locked(a, frames, props, inkp, out, bundle, work, W, H):
     fps, cfps = props.get('fps', 24), props.get('charFps') or props.get('fps', 24)
@@ -218,7 +243,8 @@ if __name__ == '__main__':
     t_all = time.time()
     info = {'full': lambda: mode_full(a, frames, props, A.ink, A.out, A.bundle, work),
             'locked': lambda: mode_locked(a, frames, props, A.ink, A.out, A.bundle, work, W, H),
-            'half': lambda: mode_half(a, frames, props, A.ink, A.out, A.bundle, work, W, H)}[A.mode]()
+            'half': lambda: mode_half(a, frames, props, A.ink, A.out, A.bundle, work, W, H),
+            'flat': lambda: mode_flat(a, frames, props, A.ink, A.out, A.bundle, work)}[A.mode]()
     total = time.time() - t_all
     rep = {'mode': A.mode, 'frames': len(frames), 'total_s': round(total, 1), 'per_frame_s': round(total / len(frames), 2),
            'stages_s': {k: round(v, 1) for k, v in T.items()}, 'info': info}
