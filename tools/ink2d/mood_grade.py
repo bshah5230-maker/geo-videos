@@ -50,14 +50,15 @@ SATL = np.clip(np.arange(256) * 0.86, 0, 255).astype(np.uint8)
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('--dir'); ap.add_argument('--frames'); ap.add_argument('--mood', type=str); ap.add_argument('--lockfloor', type=float, default=0.0); ap.add_argument('--locktint', type=float, default=1.0)   # target mean brightness; 'N,neutral' = daylight: no warm cast, no desaturation
-    a = ap.parse_args(); mp = str(a.mood).split(','); a.mood = float(mp[0]); NEU = 'neutral' in mp[1:]; f0, f1 = (int(v) for v in a.frames.split('-'))
+    a = ap.parse_args(); mp = str(a.mood).split(','); FIX = mp[0].startswith('='); a.mood = float(mp[0].lstrip('=')); NEU = 'neutral' in mp[1:]; f0, f1 = (int(v) for v in a.frames.split('-'))   # '=G': a fixed gain G (the same for every part of a long shot)
     paths = [f'{a.dir}/f_{f:04d}.png' for f in range(f0, f1 + 1)]
     sample = np.vstack([cv2.resize(cv2.imread(p), (480, 270), interpolation=cv2.INTER_AREA) for p in paths[::4]])
     lo, hi = 0.5, 3.0
-    for _ in range(25):
+    for _ in range(0 if FIX else 25):
         g = (lo + hi) / 2; ls = lut_for(g, NEU)
         m = cv2.cvtColor(cv2.merge([cv2.LUT(c, l) for c, l in zip(cv2.split(sample), ls)]), cv2.COLOR_BGR2GRAY).mean()
         lo, hi = (g, hi) if m < a.mood else (lo, g)
+    if FIX: g = a.mood; m = -1.0
     ls = lut_for(g, NEU)
     rep = {}
     for f, p in zip(range(f0, f1 + 1), paths):
