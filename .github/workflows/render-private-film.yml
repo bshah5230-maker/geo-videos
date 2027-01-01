@@ -81,7 +81,7 @@ jobs:
 
   finish:
     needs: [plan, render]
-    if: always() && needs.plan.result == 'success'
+    if: always() && needs.plan.result == 'success' && needs.render.result != 'cancelled'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -103,7 +103,7 @@ jobs:
         id: fin
         run: bash "_s/$FILM/ci/final.sh" 2>&1 | grep -E '^(MISSING|OK|CHECK|SAVED|ERR)' ; echo "missing=$(cat /tmp/missing 2>/dev/null || echo 0)" >> "$GITHUB_OUTPUT"
       - name: Pieces missing -> start again (max 4 tries)
-        if: steps.fin.outputs.missing != '0' && inputs.attempt != '4'
+        if: steps.fin.outputs.missing != '0' && inputs.attempt != '4' && needs.render.result != 'cancelled'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
