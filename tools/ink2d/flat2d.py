@@ -26,7 +26,9 @@ def flat_tones(beauty, ids, char, albedo, cfg):
         if lab == 0: continue
         m = inv == k; n = int(m.sum())
         if n < 6: continue
-        L = lum[m]; hi = L >= np.percentile(L, 70)
+        L = lum[m]; p60, p90 = np.percentile(L, 60), np.percentile(L, 90)
+        hi = (L >= p60) & (L <= p90)           # the lit colour, without glowing spots (eyes, highlights)
+        if hi.sum() < 3: hi = L >= p60
         light = img[m][hi].mean(0)
         if alb is not None:   # colour-locked parts: their authored colour exactly
             a = alb[m]; ok = a.sum(1) > 0.02
@@ -47,6 +49,10 @@ def flat_tones(beauty, ids, char, albedo, cfg):
             ms = mk & s
             col = np.where(mk[..., None], np.where(ms[..., None], mcol * sh, mcol), col)
         out[m] = col[m]
+    # glowing details of the character (eyes, lights) stay exactly as rendered
+    if char is not None and char.any():
+        glow = char & (cv2.cvtColor(beauty, cv2.COLOR_RGB2GRAY) > 200)
+        out[glow] = img[glow]
     return out
 
 def painted(beauty):
